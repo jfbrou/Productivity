@@ -1,18 +1,11 @@
 \section{Data}
 \label{s:data}
 
-The empirical analysis covers the Canadian business-sector economy over the period 1961–2019. To implement the decomposition outlined in Section \ref{s:theoretical framework}, I construct a dataset that combines industry-level productivity measures with detailed input–output linkages at the 3-digit North American Industry Classification System (NAICS) level. The data are drawn from two primary sources provided by Statistics Canada.
+The analysis covers 39 harmonized Canadian business-sector industries from 1961 to 2019. The crosswalk combines broad and detailed North American Industry Classification System (NAICS) groups across historical sources.
 
-\paragraph{Productivity and factor inputs.}
-Industry-level production and input data are obtained from Statistics Canada Table 36-10-0217-01. This table provides most of the key variables required in the aggregate TFP growth decomposition:
-\begin{itemize}
-    \item \textbf{Total factor productivity.} Industry-level TFP ($A_{it}$) is measured using Statistics Canada's multifactor productivity (MFP) indices.
-    \item \textbf{Factor inputs.} Industry-level factor inputs ($K_{it}$ and $L_{it}$) are measured using Statistics Canada's capital and labor input indices.
-    \item \textbf{Value-added weights.} To construct the weights $b_{it}$, I use data on industry-level gross domestic product at basic prices ($P_{it} Y_{it}$).
-    \item \textbf{Factor weights.} To construct the weights $\omega_{it}^K$, $\omega_{it}^L$, $\alpha_{it}^K$, and $\alpha_{it}^L$, I use data on industry-level capital and labor costs ($r_{it} K_{it}$ and $w_{it} L_{it}$).
-\end{itemize}
+\paragraph{Productivity and factor inputs.} Statistics Canada table 36-10-0217-01 supplies the value-added multifactor productivity indices, real value-added indices, and capital and labor input indices. Nominal industry GDP at basic prices gives the value-added shares. Capital costs and labor compensation give the factor shares.
 
-\paragraph{Input-output linkages.} To construct the cost-based Domar weights ($\lambda_t^K$ and $\lambda_t^L$), I use the Symmetric Input-Output Tables from Statistics Canada Table 36-10-0001-01 and its historical predecessors. These tables provide the intermediate input expenditures ($\{P_{jt} X_{ijt}\}_{j=1}^N$) between industries. I use these flows to construct the cost-based input-output matrix $\bm{\Omega}_t$ and the resulting Leontief inverse $\bm{\Psi}_t$ for each year in the sample.
+\paragraph{Input-output linkages.} For 1961--1996, I combine the historical commodity make and use tables (36-10-0407-01) with commodity imports from 36-10-0404-01. I allocate each commodity purchase across its domestic suppliers using their shares of commodity supply including imports. The allocation denominator is at least as large as the measured intermediate uses and the sum of retained industries' output of that commodity. This adjustment reconciles differences from source rounding and historical concordances. Support activities for agriculture and forestry (NAICS 115) first appears separately in the network source in 1981. For 1961--1980 I retain its measured factor costs with zero separately identified intermediate links and shipments.
 
-By harmonizing these two data sources at the 3-digit NAICS level, we obtain a balanced panel of industries spanning nearly six decades, allowing us to track the evolution of aggregate TFP through the lens of the \citet{Baqaee_Farhi_2019} framework.
+For 1997--2012, I take domestic transactions and output from the national symmetric input-output workbooks. For 2013--2019, I take basic-price transactions, output, and international imports from table 36-10-0001-01. I apply each supplying group's domestic share of output plus imports proportionally to its sales across users. For each year and sample boundary I obtain demand outside the retained network by subtracting intermediate sales to retained industries from domestic gross output. The same domestic intermediate flows enter the cost matrix. For each of the two exclusions I recalculate the network as well as the value-added and factor-expenditure shares.
 \par

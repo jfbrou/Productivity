@@ -2,11 +2,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+import matplotlib.patheffects as path_effects
 from matplotlib import rc
 from stats_can import StatsCan
-from datetime import datetime
-from scipy import sparse
-import xlrd
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / 'data'
@@ -135,6 +133,14 @@ df = df[df['year'] < 2020]
 
 # Map the industry to the NAICS code
 df['naics'] = df['industry'].map(industry_to_naics)
+df = df.sort_values(['naics', 'year']).reset_index(drop=True)
+if df['naics'].isna().any() or df.duplicated(['naics', 'year']).any():
+    raise ValueError('Invalid industry-year keys in the productivity data')
+core = df[['tfp', 'va', 'real_va', 'capital', 'labor', 'hours', 'capital_cost', 'labor_cost']]
+counts = df.groupby('year')['naics'].size()
+if not (counts.eq(39).all() and counts.index.tolist() == list(range(1961, 2020))
+        and np.isfinite(core.to_numpy()).all() and (core > 0).all().all()):
+    raise ValueError('Expected 39 industries with positive productivity inputs in every year, 1961–2019')
 
 # Rescale the variables to 1961=100
 df['tfp'] = df['tfp'] / df.loc[df['year'] == 1961, 'tfp'].values[0] * 100
@@ -147,219 +153,89 @@ df['price'] = df['va'] / df['real_va']
 df['wage'] = df['labor_cost'] / df['hours']
 df['capital_price'] = df['capital_cost'] / df['capital']
 
-# Calculate the share of value-added of each industry within year
-df['va_agg'] = df.groupby('year')['va'].transform('sum')
-df['b'] = df['va'] / df['va_agg']
-df['b'] = df.groupby('naics')['b'].transform(lambda x: x.rolling(2).mean())
-df = df.drop(columns=['va_agg'])
+PERIODS = [(1961, 2019), (1961, 1980), (1980, 2000), (2000, 2019)]
+SCOPES = {'': set(), '_no_oge': {'211'}, '_no_stagnant': {'211', '212', '52-53'}}
 
-# Calculate the share of value-added of each industry for years 1961, 1980, and 2000
-df = pd.merge(df, df.loc[df['year'] == 1962, ['naics', 'b']].rename(columns={'b': 'b_1961'}), on='naics', how='left')
-df = pd.merge(df, df.loc[df['year'] == 1980, ['naics', 'b']].rename(columns={'b': 'b_1980'}), on='naics', how='left')
-df = pd.merge(df, df.loc[df['year'] == 2000, ['naics', 'b']].rename(columns={'b': 'b_2000'}), on='naics', how='left')
+df_lambda = pd.read_csv(DATA_DIR / 'lambda.csv', dtype={'naics': str})
+df = df.merge(df_lambda, on=['naics', 'year'], how='left', validate='one_to_one')
+for variable in ['tfp', 'capital', 'labor', 'real_va']:
+    df[f'{variable}_growth'] = df.groupby('naics')[variable].transform(lambda x: np.log(x).diff())
 
-# Calculate the log difference of TFP, capital, and labor within each industry
-df['tfp_growth'] = df.groupby('naics')['tfp'].transform(lambda x: np.log(x).diff())
-df['capital_growth'] = df.groupby('naics')['capital'].transform(lambda x: np.log(x).diff())
-df['labor_growth'] = df.groupby('naics')['labor'].transform(lambda x: np.log(x).diff())
 
-# Calculate the industry-level output elasticities of capital and labor
-df['alpha_k'] = df['capital_cost'] / (df['capital_cost'] + df['labor_cost'])
-df['alpha_k'] = df.groupby('naics')['alpha_k'].transform(lambda x: x.rolling(2).mean())
-df['alpha_l'] = df['labor_cost'] / (df['capital_cost'] + df['labor_cost'])
-df['alpha_l'] = df.groupby('naics')['alpha_l'].transform(lambda x: x.rolling(2).mean())
+def average_consecutive(values, industries):
+    return values.groupby(industries).transform(lambda series: series.rolling(2).mean())
 
-# Calculate the share of total labor and capital costs of each industry within year
-df['capital_cost_agg'] = df.groupby('year')['capital_cost'].transform('sum')
-df['omega_k'] = df['capital_cost'] / df['capital_cost_agg']
-df['omega_k'] = df.groupby('naics')['omega_k'].transform(lambda x: x.rolling(2).mean())
-df['labor_cost_agg'] = df.groupby('year')['labor_cost'].transform('sum')
-df['omega_l'] = df['labor_cost'] / df['labor_cost_agg']
-df['omega_l'] = df.groupby('naics')['omega_l'].transform(lambda x: x.rolling(2).mean())
-df = df.drop(columns=['capital_cost_agg', 'labor_cost_agg'])
 
-# Load the data for the lambda's
-df_lambda = pd.read_csv(DATA_DIR / 'lambda.csv')
+def prepare_scope(panel, suffix, excluded):
+    scope = panel.loc[~panel['naics'].isin(excluded)].copy()
+    for denominator, weight in [('va', 'b'), ('capital_cost', 'omega_k'), ('labor_cost', 'omega_l')]:
+        share = scope[denominator] / scope.groupby('year')[denominator].transform('sum')
+        scope[weight] = average_consecutive(share, scope['naics'])
+        if denominator == 'va':
+            scope['base_share'] = share
+    capital_share = scope['capital_cost'] / (scope['capital_cost'] + scope['labor_cost'])
+    scope['alpha_k'] = average_consecutive(capital_share, scope['naics'])
+    scope['alpha_l'] = 1 - scope['alpha_k']
 
-# Merge the lambda's with the main DataFrame
-df = pd.merge(df, df_lambda, on=['naics', 'year'], how='left')
+    factor_weights = scope.loc[scope['year'] > 1961, [f'lambda_k{suffix}', f'lambda_l{suffix}']]
+    if not np.isfinite(factor_weights.to_numpy()).all() or not np.allclose(factor_weights.sum(axis=1), 1):
+        raise ValueError(f'Missing or invalid input-output weights for {suffix or "the full economy"}')
 
-# Calculate the lambda's of each industry for years 1961, 1980, and 2000
-df = pd.merge(df, df.loc[df['year'] == 1962, ['naics', 'lambda']].rename(columns={'lambda': 'lambda_1961'}), on='naics', how='left')
-df = pd.merge(df, df.loc[df['year'] == 1980, ['naics', 'lambda']].rename(columns={'lambda': 'lambda_1980'}), on='naics', how='left')
-df = pd.merge(df, df.loc[df['year'] == 2000, ['naics', 'lambda']].rename(columns={'lambda': 'lambda_2000'}), on='naics', how='left')
+    scope['capital_reallocation'] = (
+        scope['b'] * scope['alpha_k'] - scope['omega_k'] * scope[f'lambda_k{suffix}']
+    ) * scope['capital_growth']
+    scope['labor_reallocation'] = (
+        scope['b'] * scope['alpha_l'] - scope['omega_l'] * scope[f'lambda_l{suffix}']
+    ) * scope['labor_growth']
 
-########################################################################
-# Calculate the TFP growth decomposition for different periods         #
-########################################################################
+    # Check the decomposition against observed value-added growth and the
+    # published industry MFP series, allowing for rounding of source indices.
+    observed = (scope['b'] * scope['real_va_growth']
+                - scope[f'lambda_k{suffix}'] * scope['omega_k'] * scope['capital_growth']
+                - scope[f'lambda_l{suffix}'] * scope['omega_l'] * scope['labor_growth'])
+    accounting = scope['b'] * scope['tfp_growth'] + scope['capital_reallocation'] + scope['labor_reallocation']
+    residual = (observed - accounting).groupby(scope['year']).sum(min_count=1).abs().max()
+    if residual > 5e-5:
+        raise ValueError(f'Sector MFP does not reconcile with observed value added: {residual:.3g}')
+    return scope
 
-# Calculate the different terms between 1961 and 2019
-df_1961_2019 = pd.DataFrame({'year': range(1961, 2019 + 1)})
-df_temp = df.copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_2019 = pd.merge(df_1961_2019, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_2019 = pd.merge(df_1961_2019, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_2019 = pd.merge(df_1961_2019, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_2019 = pd.merge(df_1961_2019, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_2019.loc[0, :] = 0
-df_1961_2019['total'] = df_1961_2019['productivity'] + df_1961_2019['baumol'] + df_1961_2019['capital'] + df_1961_2019['labor']
 
-# Calculate the different terms between 1961 and 2019 without the oil and gas extraction industry
-df_1961_2019_no_oge = pd.DataFrame({'year': range(1961, 2019 + 1)})
-df_temp = df[df['naics'] != '211'].copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_2019_no_oge = pd.merge(df_1961_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_2019_no_oge = pd.merge(df_1961_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_2019_no_oge = pd.merge(df_1961_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_2019_no_oge = pd.merge(df_1961_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_2019_no_oge.loc[0, :] = 0
-df_1961_2019_no_oge['total'] = df_1961_2019_no_oge['productivity'] + df_1961_2019_no_oge['baumol'] + df_1961_2019_no_oge['capital'] + df_1961_2019_no_oge['labor']
+def industry_terms(scope, start, end):
+    base = scope.loc[scope['year'] == start].set_index('naics')['base_share']
+    active = scope.loc[scope['year'].between(start + 1, end)].copy()
+    fixed = active['naics'].map(base)
+    active['within'] = fixed * active['tfp_growth']
+    active['between'] = (active['b'] - fixed) * active['tfp_growth']
+    active['total'] = active[['within', 'between', 'capital_reallocation', 'labor_reallocation']].sum(axis=1)
+    return active
 
-# Calculate the different terms between 1961 and 2019 without the stagnant industries
-df_1961_2019_no_stagnant = pd.DataFrame({'year': range(1961, 2019 + 1)})
-df_temp = df[~df['naics'].isin(['211', '212', '52-53'])].copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_2019_no_stagnant = pd.merge(df_1961_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_2019_no_stagnant = pd.merge(df_1961_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_2019_no_stagnant = pd.merge(df_1961_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_2019_no_stagnant = pd.merge(df_1961_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_2019_no_stagnant.loc[0, :] = 0
-df_1961_2019_no_stagnant['total'] = df_1961_2019_no_stagnant['productivity'] + df_1961_2019_no_stagnant['baumol'] + df_1961_2019_no_stagnant['capital'] + df_1961_2019_no_stagnant['labor']
 
-# Calculate the different terms between 1961 and 1980
-df_1961_1980 = pd.DataFrame({'year': range(1961, 1980 + 1)})
-df_temp = df.copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_1980 = pd.merge(df_1961_1980, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_1980 = pd.merge(df_1961_1980, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_1980 = pd.merge(df_1961_1980, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_1980 = pd.merge(df_1961_1980, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_1980.loc[0, :] = 0
-df_1961_1980['total'] = df_1961_1980['productivity'] + df_1961_1980['baumol'] + df_1961_1980['capital'] + df_1961_1980['labor']
+def annual_decomposition(scope, start, end):
+    annual = industry_terms(scope, start, end).groupby('year')[
+        ['within', 'between', 'capital_reallocation', 'labor_reallocation', 'total']
+    ].sum(min_count=1)
+    annual = annual.rename(columns={'within': 'productivity', 'between': 'baumol',
+                                    'capital_reallocation': 'capital', 'labor_reallocation': 'labor'})
+    return annual.reindex(range(start, end + 1), fill_value=0).reset_index()
 
-# Calculate the different terms between 1961 and 1980 without the oil and gas extraction industry
-df_1961_1980_no_oge = pd.DataFrame({'year': range(1961, 1980 + 1)})
-df_temp = df[df['naics'] != '211'].copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_1980_no_oge = pd.merge(df_1961_1980_no_oge, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_1980_no_oge = pd.merge(df_1961_1980_no_oge, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_1980_no_oge = pd.merge(df_1961_1980_no_oge, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_1980_no_oge = pd.merge(df_1961_1980_no_oge, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_1980_no_oge.loc[0, :] = 0
-df_1961_1980_no_oge['total'] = df_1961_1980_no_oge['productivity'] + df_1961_1980_no_oge['baumol'] + df_1961_1980_no_oge['capital'] + df_1961_1980_no_oge['labor']
 
-# Calculate the different terms between 1961 and 1980 without the stagnant industries
-df_1961_1980_no_stagnant = pd.DataFrame({'year': range(1961, 1980 + 1)})
-df_temp = df[~df['naics'].isin(['211', '212', '52-53'])].copy(deep=True)
-df_temp['within'] = df_temp['b_1961'] * df_temp['tfp_growth']
-df_1961_1980_no_stagnant = pd.merge(df_1961_1980_no_stagnant, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1961']) * df_temp['tfp_growth']
-df_1961_1980_no_stagnant = pd.merge(df_1961_1980_no_stagnant, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1961_1980_no_stagnant = pd.merge(df_1961_1980_no_stagnant, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1961_1980_no_stagnant = pd.merge(df_1961_1980_no_stagnant, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1961_1980_no_stagnant.loc[0, :] = 0
-df_1961_1980_no_stagnant['total'] = df_1961_1980_no_stagnant['productivity'] + df_1961_1980_no_stagnant['baumol'] + df_1961_1980_no_stagnant['capital'] + df_1961_1980_no_stagnant['labor']
+scopes = {suffix: prepare_scope(df, suffix, excluded) for suffix, excluded in SCOPES.items()}
+decompositions = {
+    suffix: {period: annual_decomposition(scope, *period) for period in PERIODS}
+    for suffix, scope in scopes.items()
+}
+df_1961_2019 = decompositions[''][1961, 2019]
+df_1961_2019_no_oge = decompositions['_no_oge'][1961, 2019]
 
-# Calculate the different terms between 1980 and 2000
-df_1980_2000 = pd.DataFrame({'year': range(1980, 2000 + 1)})
-df_temp = df.copy(deep=True)
-df_temp['within'] = df_temp['b_1980'] * df_temp['tfp_growth']
-df_1980_2000 = pd.merge(df_1980_2000, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1980']) * df_temp['tfp_growth']
-df_1980_2000 = pd.merge(df_1980_2000, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1980_2000 = pd.merge(df_1980_2000, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1980_2000 = pd.merge(df_1980_2000, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1980_2000.loc[0, :] = 0
-df_1980_2000['total'] = df_1980_2000['productivity'] + df_1980_2000['baumol'] + df_1980_2000['capital'] + df_1980_2000['labor']
 
-# Calculate the different terms between 1980 and 2000 without the oil and gas extraction industry
-df_1980_2000_no_oge = pd.DataFrame({'year': range(1980, 2000 + 1)})
-df_temp = df[df['naics'] != '211'].copy(deep=True)
-df_temp['within'] = df_temp['b_1980'] * df_temp['tfp_growth']
-df_1980_2000_no_oge = pd.merge(df_1980_2000_no_oge, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1980']) * df_temp['tfp_growth']
-df_1980_2000_no_oge = pd.merge(df_1980_2000_no_oge, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1980_2000_no_oge = pd.merge(df_1980_2000_no_oge, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1980_2000_no_oge = pd.merge(df_1980_2000_no_oge, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1980_2000_no_oge.loc[0, :] = 0
-df_1980_2000_no_oge['total'] = df_1980_2000_no_oge['productivity'] + df_1980_2000_no_oge['baumol'] + df_1980_2000_no_oge['capital'] + df_1980_2000_no_oge['labor']
+def tfp_indices(annual):
+    total = annual['total'].cumsum()
+    return 100 * np.exp(total), 100 * np.exp(total - annual['baumol'].cumsum())
 
-# Calculate the different terms between 1980 and 2000 without the stagnant industries
-df_1980_2000_no_stagnant = pd.DataFrame({'year': range(1980, 2000 + 1)})
-df_temp = df[~df['naics'].isin(['211', '212', '52-53'])].copy(deep=True)
-df_temp['within'] = df_temp['b_1980'] * df_temp['tfp_growth']
-df_1980_2000_no_stagnant = pd.merge(df_1980_2000_no_stagnant, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_1980']) * df_temp['tfp_growth']
-df_1980_2000_no_stagnant = pd.merge(df_1980_2000_no_stagnant, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_1980_2000_no_stagnant = pd.merge(df_1980_2000_no_stagnant, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_1980_2000_no_stagnant = pd.merge(df_1980_2000_no_stagnant, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_1980_2000_no_stagnant.loc[0, :] = 0
-df_1980_2000_no_stagnant['total'] = df_1980_2000_no_stagnant['productivity'] + df_1980_2000_no_stagnant['baumol'] + df_1980_2000_no_stagnant['capital'] + df_1980_2000_no_stagnant['labor']
 
-# Calculate the different terms between 2000 and 2019
-df_2000_2019 = pd.DataFrame({'year': range(2000, 2019 + 1)})
-df_temp = df.copy(deep=True)
-df_temp['within'] = df_temp['b_2000'] * df_temp['tfp_growth']
-df_2000_2019 = pd.merge(df_2000_2019, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_2000']) * df_temp['tfp_growth']
-df_2000_2019 = pd.merge(df_2000_2019, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_2000_2019 = pd.merge(df_2000_2019, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_2000_2019 = pd.merge(df_2000_2019, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_2000_2019.loc[0, :] = 0
-df_2000_2019['total'] = df_2000_2019['productivity'] + df_2000_2019['baumol'] + df_2000_2019['capital'] + df_2000_2019['labor']
-
-# Calculate the different terms between 2000 and 2019 without the oil and gas extraction industry
-df_2000_2019_no_oge = pd.DataFrame({'year': range(2000, 2019 + 1)})
-df_temp = df[df['naics'] != '211'].copy(deep=True)
-df_temp['within'] = df_temp['b_2000'] * df_temp['tfp_growth']
-df_2000_2019_no_oge = pd.merge(df_2000_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_2000']) * df_temp['tfp_growth']
-df_2000_2019_no_oge = pd.merge(df_2000_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_2000_2019_no_oge = pd.merge(df_2000_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_2000_2019_no_oge = pd.merge(df_2000_2019_no_oge, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_2000_2019_no_oge.loc[0, :] = 0
-df_2000_2019_no_oge['total'] = df_2000_2019_no_oge['productivity'] + df_2000_2019_no_oge['baumol'] + df_2000_2019_no_oge['capital'] + df_2000_2019_no_oge['labor']
-
-# Calculate the different terms between 2000 and 2019 without the stagnant industries
-df_2000_2019_no_stagnant = pd.DataFrame({'year': range(2000, 2019 + 1)})
-df_temp = df[~df['naics'].isin(['211', '212', '52-53'])].copy(deep=True)
-df_temp['within'] = df_temp['b_2000'] * df_temp['tfp_growth']
-df_2000_2019_no_stagnant = pd.merge(df_2000_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'within': 'sum'}).rename(columns={'within': 'productivity'}), on='year', how='left')
-df_temp['between'] = (df_temp['b'] - df_temp['b_2000']) * df_temp['tfp_growth']
-df_2000_2019_no_stagnant = pd.merge(df_2000_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'between': 'sum'}).rename(columns={'between': 'baumol'}), on='year', how='left')
-df_temp['capital_reallocation'] = (df_temp['b'] * df_temp['alpha_k'] - df_temp['omega_k'] * df_temp['lambda_k']) * df_temp['capital_growth']
-df_2000_2019_no_stagnant = pd.merge(df_2000_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'capital_reallocation': 'sum'}).rename(columns={'capital_reallocation': 'capital'}), on='year', how='left')
-df_temp['labor_reallocation'] = (df_temp['b'] * df_temp['alpha_l'] - df_temp['omega_l'] * df_temp['lambda_l']) * df_temp['labor_growth']
-df_2000_2019_no_stagnant = pd.merge(df_2000_2019_no_stagnant, df_temp.groupby('year', as_index=False).agg({'labor_reallocation': 'sum'}).rename(columns={'labor_reallocation': 'labor'}), on='year', how='left')
-df_2000_2019_no_stagnant.loc[0, :] = 0
-df_2000_2019_no_stagnant['total'] = df_2000_2019_no_stagnant['productivity'] + df_2000_2019_no_stagnant['baumol'] + df_2000_2019_no_stagnant['capital'] + df_2000_2019_no_stagnant['labor']
+total_index, fixed_index = tfp_indices(df_1961_2019)
+no_oge_index, no_oge_fixed_index = tfp_indices(df_1961_2019_no_oge)
+print(f'2019 fixed-composition TFP level gap: {100 * (fixed_index.iloc[-1] / total_index.iloc[-1] - 1):.6f}%')
 
 ########################################################################
 # Plot the TFP Baumol effect                                           # 
@@ -373,8 +249,8 @@ fig.patch.set_alpha(0.0)
 ax.patch.set_alpha(0.0)
 
 # Plot the data
-ax.plot(df_1961_2019['year'], 100 * (df_1961_2019['total'].cumsum() + 1), label='Total', color=palette[0], linewidth=2)
-ax.plot(df_1961_2019['year'], 100 * (df_1961_2019['total'].cumsum() - df_1961_2019['baumol'].cumsum() + 1), label='Without Baumol', color=palette[1], linewidth=2)
+ax.plot(df_1961_2019['year'], total_index, label='Total', color=palette[0], linewidth=2)
+ax.plot(df_1961_2019['year'], fixed_index, label='Without Baumol', color=palette[1], linewidth=2)
 
 # Set the horizontal axis
 ax.set_xlim(1961, 2019)
@@ -382,9 +258,8 @@ ax.set_xticks(range(1965, 2015 + 1, 5))
 ax.set_xticklabels(range(1965, 2015 + 1, 5), fontsize=14)
 
 # Set the vertical axis
-ax.set_ylim(100, 150)
-ax.set_yticks(range(100, 150 + 1, 5))
-ax.set_yticklabels(range(100, 150 + 1, 5), fontsize=14)
+ax.yaxis.set_major_locator(plt.MaxNLocator(nbins=8))
+ax.tick_params(axis='y', labelsize=14)
 ax.set_ylabel('Aggregate TFP (1961=100)', fontsize=14, rotation=0, ha='left')
 ax.yaxis.set_label_coords(0, 1.01)
 
@@ -417,10 +292,10 @@ fig.patch.set_alpha(0.0)
 ax.patch.set_alpha(0.0)
 
 # Plot the data
-ax.plot(df_1961_2019['year'], 100 * (df_1961_2019['total'].cumsum() + 1), label='Total', color=palette[0], linewidth=2)
-ax.plot(df_1961_2019['year'], 100 * (df_1961_2019['total'].cumsum() - df_1961_2019['baumol'].cumsum() + 1), label='Without Baumol', color=palette[1], linewidth=2)
-ax.plot(df_1961_2019_no_oge['year'], 100 * (df_1961_2019_no_oge['total'].cumsum() + 1), label=r'Total (without O\&G)', color=palette[0], linewidth=2, linestyle='dotted')
-ax.plot(df_1961_2019_no_oge['year'], 100 * (df_1961_2019_no_oge['total'].cumsum() - df_1961_2019_no_oge['baumol'].cumsum() + 1), label=r'Without Baumol (without O\&G)', color=palette[1], linewidth=2, linestyle='dotted')
+ax.plot(df_1961_2019['year'], total_index, label='Total', color=palette[0], linewidth=2)
+ax.plot(df_1961_2019['year'], fixed_index, label='Without Baumol', color=palette[1], linewidth=2)
+ax.plot(df_1961_2019_no_oge['year'], no_oge_index, label=r'Total (without O\&G)', color=palette[0], linewidth=2, linestyle='dotted')
+ax.plot(df_1961_2019_no_oge['year'], no_oge_fixed_index, label=r'Without Baumol (without O\&G)', color=palette[1], linewidth=2, linestyle='dotted')
 
 # Set the horizontal axis
 ax.set_xlim(1961, 2019)
@@ -428,9 +303,8 @@ ax.set_xticks(range(1965, 2015 + 1, 5))
 ax.set_xticklabels(range(1965, 2015 + 1, 5), fontsize=14)
 
 # Set the vertical axis
-ax.set_ylim(100, 150)
-ax.set_yticks(range(100, 150 + 1, 5))
-ax.set_yticklabels(range(100, 150 + 1, 5), fontsize=14)
+ax.yaxis.set_major_locator(plt.MaxNLocator(nbins=8))
+ax.tick_params(axis='y', labelsize=14)
 ax.set_ylabel('Aggregate TFP (1961=100)', fontsize=14, rotation=0, ha='left')
 ax.yaxis.set_label_coords(0, 1.01)
 
@@ -462,20 +336,19 @@ fig.patch.set_alpha(0.0)
 ax.patch.set_alpha(0.0)
 
 # Plot the data
-ax.stackplot(df_1961_2019['year'], df_1961_2019[['productivity', 'labor']].cumsum().values.T, colors=palette[0:3], edgecolor='k', linewidth=0.5, zorder=1)
-ax.stackplot(df_1961_2019['year'], df_1961_2019[['baumol', 'capital']].cumsum().values.T, colors=palette[2:4], edgecolor='k', linewidth=0.5, zorder=1)
-ax.plot(df_1961_2019['year'], df_1961_2019['productivity'].cumsum() + df_1961_2019['baumol'].cumsum() + df_1961_2019['capital'].cumsum() + df_1961_2019['labor'].cumsum(), color='white', linestyle='dotted', linewidth=1.5, zorder=3)
+components = 100 * df_1961_2019[['productivity', 'labor', 'baumol', 'capital']].cumsum()
+ax.stackplot(df_1961_2019['year'], components[['productivity', 'labor']].values.T,
+             colors=palette[0:2], labels=['Within-industry TFP', 'Labor reallocation'])
+ax.stackplot(df_1961_2019['year'], components[['baumol', 'capital']].values.T,
+             colors=palette[2:4], labels=['Baumol', 'Capital reallocation'])
+ax.plot(df_1961_2019['year'], components.sum(axis=1), color='white', linestyle='dotted',
+        linewidth=1.5, label='Total',
+        path_effects=[path_effects.withStroke(linewidth=2.5, foreground='#374151')])
 
-# Set the horizontal axis
 ax.set_xlim(1961, 2019)
 ax.set_xticks(range(1965, 2015 + 1, 5))
-ax.set_xticklabels(range(1965, 2015 + 1, 5), fontsize=14)
-
-# Set the vertical axis
-ax.set_ylim(-0.3, 0.6)
-ax.set_yticks(np.arange(-0.3, 0.6 + 0.01, 0.1))
-ax.set_yticklabels(range(70, 160 + 1, 10), fontsize=14)
-ax.set_ylabel('Aggregate TFP decomposition (1961=100)', fontsize=14, rotation=0, ha='left')
+ax.tick_params(labelsize=13)
+ax.set_ylabel('Cumulative contribution (log points)', fontsize=14, rotation=0, ha='left')
 ax.yaxis.set_label_coords(0, 1.01)
 
 # Remove the top and right axes
@@ -484,8 +357,7 @@ ax.spines['right'].set_visible(False)
 ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.5)
 
 # Set the legend
-ax.legend(['Productivity', 'Labor', 'Baumol', 'Capital'], frameon=False, fontsize=14)
-ax.text(2019, 0.3, 'Total', fontsize=14, color='white', ha='right', va='bottom')
+ax.legend(frameon=False, fontsize=12)
 
 # Add a note about the data source
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
@@ -494,241 +366,55 @@ fig.tight_layout()
 fig.savefig(FIG_DIR / 'tfp_decomposition.png', transparent=True, dpi=300)
 plt.close()
 
-########################################################################
-# Tabulate the first TFP growth decomposition for different periods    # 
-########################################################################
+def write_decomposition_table(suffix, title, sample_note):
+    results = {
+        period: 100 * annual.drop(columns='year').sum() / (period[1] - period[0])
+        for period, annual in decompositions[suffix].items()
+    }
+    labels = {
+        'productivity': 'Within-industry TFP growth',
+        'baumol': 'Baumol effects',
+        'capital': 'Capital reallocation',
+        'labor': 'Labor reallocation',
+        'total': 'Total',
+    }
+    lines = [
+        r'\begin{table}[h]',
+        r'\centering',
+        r'\begin{threeparttable}',
+        rf'\caption{{{title}}}',
+        r'\begin{tabular}{lcccc}',
+        r'\hline\hline',
+        ' & ' + ' & '.join(f'{start}--{end}' for start, end in PERIODS) + r' \\',
+        r'\hline',
+    ]
+    for column, label in labels.items():
+        if column == 'total':
+            lines.append(r'\hline')
+        lines.append(label + ' & ' + ' & '.join(f'{results[period][column]:.2f}' for period in PERIODS) + r' \\')
+    lines += [
+        r'\hline\hline',
+        r'\end{tabular}',
+        r'\begin{tablenotes}[flushleft]',
+        r'\footnotesize',
+        r'\item \textit{Note}. Average annual log growth and contributions in percentage points. ' + sample_note,
+        r'\end{tablenotes}',
+        rf'\label{{tab:tfp_decomposition{suffix}}}',
+        r'\end{threeparttable}',
+        r'\end{table}',
+    ]
+    (TAB_DIR / f'tfp_decomposition{suffix}.tex').write_text('\n'.join(lines) + '\n')
+    print(f'TFP decomposition {suffix or "full economy"}')
+    print(pd.DataFrame(results).to_string(float_format=lambda rate: f'{rate:.6f}'))
 
-# Calculate the different terms for the period 1961-2019
-productivity_1961_2019 = 100 * df_1961_2019['productivity'].cumsum().iloc[-1] / (2019 - 1961)
-baumol_1961_2019 = 100 * df_1961_2019['baumol'].cumsum().iloc[-1] / (2019 - 1961)
-capital_1961_2019 = 100 * df_1961_2019['capital'].cumsum().iloc[-1] / (2019 - 1961)
-labor_1961_2019 = 100 * df_1961_2019['labor'].cumsum().iloc[-1] / (2019 - 1961)
-total_1961_2019 = 100 * df_1961_2019['total'].cumsum().iloc[-1] / (2019 - 1961)
 
-# Calculate the different terms for the period 1961-1980
-productivity_1961_1980 = 100 * df_1961_1980['productivity'].cumsum().iloc[-1] / (1980 - 1961)
-baumol_1961_1980 = 100 * df_1961_1980['baumol'].cumsum().iloc[-1] / (1980 - 1961)
-capital_1961_1980 = 100 * df_1961_1980['capital'].cumsum().iloc[-1] / (1980 - 1961)
-labor_1961_1980 = 100 * df_1961_1980['labor'].cumsum().iloc[-1] / (1980 - 1961)
-total_1961_1980 = 100 * df_1961_1980['total'].cumsum().iloc[-1] / (1980 - 1961)
+write_decomposition_table('', 'TFP growth decomposition', 'Full 39-industry sample.')
+write_decomposition_table('_no_oge', r'TFP growth decomposition excluding oil \& gas extraction',
+                          'Value-added and factor-cost shares are renormalized and the input-output weights are rebuilt for the retained industries.')
+write_decomposition_table('_no_stagnant', r'TFP growth decomposition excluding oil \& gas extraction, mining, and F.I.R.E.',
+                          'Value-added and factor-cost shares are renormalized and the input-output weights are rebuilt for the retained industries.')
 
-# Calculate the different terms for the period 1980-2000
-productivity_1980_2000 = 100 * df_1980_2000['productivity'].cumsum().iloc[-1] / (2000 - 1980)
-baumol_1980_2000 = 100 * df_1980_2000['baumol'].cumsum().iloc[-1] / (2000 - 1980)
-capital_1980_2000 = 100 * df_1980_2000['capital'].cumsum().iloc[-1] / (2000 - 1980)
-labor_1980_2000 = 100 * df_1980_2000['labor'].cumsum().iloc[-1] / (2000 - 1980)
-total_1980_2000 = 100 * df_1980_2000['total'].cumsum().iloc[-1] / (2000 - 1980)
 
-# Calculate the different terms for the period 2000-2019
-productivity_2000_2019 = 100 * df_2000_2019['productivity'].cumsum().iloc[-1] / (2019 - 2000)
-baumol_2000_2019 = 100 * df_2000_2019['baumol'].cumsum().iloc[-1] / (2019 - 2000)
-capital_2000_2019 = 100 * df_2000_2019['capital'].cumsum().iloc[-1] / (2019 - 2000)
-labor_2000_2019 = 100 * df_2000_2019['labor'].cumsum().iloc[-1] / (2019 - 2000)
-total_2000_2019 = 100 * df_2000_2019['total'].cumsum().iloc[-1] / (2019 - 2000)
-
-# Write a table with the TFP growth decomposition
-table = open(TAB_DIR / 'tfp_decomposition.tex', 'w')
-lines = [r'\begin{table}[h]',
-         r'\centering',
-         r'\begin{threeparttable}',
-         r'\caption{TFP growth decomposition}',
-         r'\begin{tabular}{lccccc}',
-         r'\hline',
-         r'\hline',
-         r'& & 1961--2019 & 1961--1980 & 1980--2000 & 2000--2019 \\',
-         r'\hline',
-         r'Within-industry TFP growth & & ' + '{:.2f}'.format(productivity_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_2000_2019) + r'\% \\',
-         r'Baumol effects & & ' + '{:.2f}'.format(baumol_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_2000_2019) + r'\% \\',
-         r'Capital reallocation & & ' + '{:.2f}'.format(capital_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(capital_2000_2019) + r'\% \\',
-         r'Labor reallocation & & ' + '{:.2f}'.format(labor_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(labor_2000_2019) + r'\% \\',
-         r'\hline',
-         r'Total & & ' + '{:.2f}'.format(total_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(total_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(total_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(total_2000_2019) + r'\% \\',
-         r'\hline',
-         r'\hline',
-         r'\end{tabular}',
-         r'\begin{tablenotes}[flushleft]',
-         r'\footnotesize',
-         r'\item \textit{Note}: This table presents the decomposition of average annual TFP growth into its different components for the periods 1961--2019, 1961--1980, 1980--2000, and 2000--2019.',
-         r'\end{tablenotes}',
-         r'\label{tab:tfp_decomposition}',
-         r'\end{threeparttable}',
-         r'\end{table}']
-table.write('\n'.join(lines))
-table.close()
-
-########################################################################
-# Tabulate the first TFP growth decomposition for different periods    #
-# without the oil and gas extraction industry                          # 
-########################################################################
-
-# Calculate the different terms for the period 1961-2019
-productivity_1961_2019 = 100 * df_1961_2019_no_oge['productivity'].cumsum().iloc[-1] / (2019 - 1961)
-baumol_1961_2019 = 100 * df_1961_2019_no_oge['baumol'].cumsum().iloc[-1] / (2019 - 1961)
-capital_1961_2019 = 100 * df_1961_2019_no_oge['capital'].cumsum().iloc[-1] / (2019 - 1961)
-labor_1961_2019 = 100 * df_1961_2019_no_oge['labor'].cumsum().iloc[-1] / (2019 - 1961)
-total_1961_2019 = 100 * df_1961_2019_no_oge['total'].cumsum().iloc[-1] / (2019 - 1961)
-
-# Calculate the different terms for the period 1961-1980
-productivity_1961_1980 = 100 * df_1961_1980_no_oge['productivity'].cumsum().iloc[-1] / (1980 - 1961)
-baumol_1961_1980 = 100 * df_1961_1980_no_oge['baumol'].cumsum().iloc[-1] / (1980 - 1961)
-capital_1961_1980 = 100 * df_1961_1980_no_oge['capital'].cumsum().iloc[-1] / (1980 - 1961)
-labor_1961_1980 = 100 * df_1961_1980_no_oge['labor'].cumsum().iloc[-1] / (1980 - 1961)
-total_1961_1980 = 100 * df_1961_1980_no_oge['total'].cumsum().iloc[-1] / (1980 - 1961)
-
-# Calculate the different terms for the period 1980-2000
-productivity_1980_2000 = 100 * df_1980_2000_no_oge['productivity'].cumsum().iloc[-1] / (2000 - 1980)
-baumol_1980_2000 = 100 * df_1980_2000_no_oge['baumol'].cumsum().iloc[-1] / (2000 - 1980)
-capital_1980_2000 = 100 * df_1980_2000_no_oge['capital'].cumsum().iloc[-1] / (2000 - 1980)
-labor_1980_2000 = 100 * df_1980_2000_no_oge['labor'].cumsum().iloc[-1] / (2000 - 1980)
-total_1980_2000 = 100 * df_1980_2000_no_oge['total'].cumsum().iloc[-1] / (2000 - 1980)
-
-# Calculate the different terms for the period 2000-2019
-productivity_2000_2019 = 100 * df_2000_2019_no_oge['productivity'].cumsum().iloc[-1] / (2019 - 2000)
-baumol_2000_2019 = 100 * df_2000_2019_no_oge['baumol'].cumsum().iloc[-1] / (2019 - 2000)
-capital_2000_2019 = 100 * df_2000_2019_no_oge['capital'].cumsum().iloc[-1] / (2019 - 2000)
-labor_2000_2019 = 100 * df_2000_2019_no_oge['labor'].cumsum().iloc[-1] / (2019 - 2000)
-total_2000_2019 = 100 * df_2000_2019_no_oge['total'].cumsum().iloc[-1] / (2019 - 2000)
-
-# Write a table with the TFP growth decomposition
-table = open(TAB_DIR / 'tfp_decomposition_no_oge.tex', 'w')
-lines = [r'\begin{table}[h]',
-         r'\centering',
-         r'\begin{threeparttable}',
-         r'\caption{TFP growth decomposition (without O\&G)}',
-         r'\begin{tabular}{lccccc}',
-         r'\hline',
-         r'\hline',
-         r'& & 1961--2019 & 1961--1980 & 1980--2000 & 2000--2019 \\',
-         r'\hline',
-         r'Within-industry TFP growth & & ' + '{:.2f}'.format(productivity_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_2000_2019) + r'\% \\',
-         r'Baumol effects & & ' + '{:.2f}'.format(baumol_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_2000_2019) + r'\% \\',
-         r'Capital reallocation & & ' + '{:.2f}'.format(capital_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(capital_2000_2019) + r'\% \\',
-         r'Labor reallocation & & ' + '{:.2f}'.format(labor_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(labor_2000_2019) + r'\% \\',
-         r'\hline',
-         r'Total & & ' + '{:.2f}'.format(total_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(total_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(total_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(total_2000_2019) + r'\% \\',
-         r'\hline',
-         r'\hline',
-         r'\end{tabular}',
-         r'\begin{tablenotes}[flushleft]',
-         r'\footnotesize',
-         r'\item \textit{Note}: This table presents the decomposition of average annual TFP growth into its different components for the periods 1961--2019, 1961--1980, 1980--2000, and 2000--2019, excluding the oil and gas extraction industry.',
-         r'\end{tablenotes}',
-         r'\label{tab:tfp_decomposition_no_oge}',
-         r'\end{threeparttable}',
-         r'\end{table}']
-table.write('\n'.join(lines))
-table.close()
-
-########################################################################
-# Tabulate the first TFP growth decomposition for different periods    #
-# without the stagnant industries                                      # 
-########################################################################
-
-# Calculate the different terms for the period 1961-2019
-productivity_1961_2019 = 100 * df_1961_2019_no_stagnant['productivity'].cumsum().iloc[-1] / (2019 - 1961)
-baumol_1961_2019 = 100 * df_1961_2019_no_stagnant['baumol'].cumsum().iloc[-1] / (2019 - 1961)
-capital_1961_2019 = 100 * df_1961_2019_no_stagnant['capital'].cumsum().iloc[-1] / (2019 - 1961)
-labor_1961_2019 = 100 * df_1961_2019_no_stagnant['labor'].cumsum().iloc[-1] / (2019 - 1961)
-total_1961_2019 = 100 * df_1961_2019_no_stagnant['total'].cumsum().iloc[-1] / (2019 - 1961)
-
-# Calculate the different terms for the period 1961-1980
-productivity_1961_1980 = 100 * df_1961_1980_no_stagnant['productivity'].cumsum().iloc[-1] / (1980 - 1961)
-baumol_1961_1980 = 100 * df_1961_1980_no_stagnant['baumol'].cumsum().iloc[-1] / (1980 - 1961)
-capital_1961_1980 = 100 * df_1961_1980_no_stagnant['capital'].cumsum().iloc[-1] / (1980 - 1961)
-labor_1961_1980 = 100 * df_1961_1980_no_stagnant['labor'].cumsum().iloc[-1] / (1980 - 1961)
-total_1961_1980 = 100 * df_1961_1980_no_stagnant['total'].cumsum().iloc[-1] / (1980 - 1961)
-
-# Calculate the different terms for the period 1980-2000
-productivity_1980_2000 = 100 * df_1980_2000_no_stagnant['productivity'].cumsum().iloc[-1] / (2000 - 1980)
-baumol_1980_2000 = 100 * df_1980_2000_no_stagnant['baumol'].cumsum().iloc[-1] / (2000 - 1980)
-capital_1980_2000 = 100 * df_1980_2000_no_stagnant['capital'].cumsum().iloc[-1] / (2000 - 1980)
-labor_1980_2000 = 100 * df_1980_2000_no_stagnant['labor'].cumsum().iloc[-1] / (2000 - 1980)
-total_1980_2000 = 100 * df_1980_2000_no_stagnant['total'].cumsum().iloc[-1] / (2000 - 1980)
-
-# Calculate the different terms for the period 2000-2019
-productivity_2000_2019 = 100 * df_2000_2019_no_stagnant['productivity'].cumsum().iloc[-1] / (2019 - 2000)
-baumol_2000_2019 = 100 * df_2000_2019_no_stagnant['baumol'].cumsum().iloc[-1] / (2019 - 2000)
-capital_2000_2019 = 100 * df_2000_2019_no_stagnant['capital'].cumsum().iloc[-1] / (2019 - 2000)
-labor_2000_2019 = 100 * df_2000_2019_no_stagnant['labor'].cumsum().iloc[-1] / (2019 - 2000)
-total_2000_2019 = 100 * df_2000_2019_no_stagnant['total'].cumsum().iloc[-1] / (2019 - 2000)
-
-# Write a table with the TFP growth decomposition
-table = open(TAB_DIR / 'tfp_decomposition_no_stagnant.tex', 'w')
-lines = [r'\begin{table}[h]',
-         r'\centering',
-         r'\begin{threeparttable}',
-         r'\caption{TFP growth decomposition (without O\&G, F.I.R.E., and mining)}',
-         r'\begin{tabular}{lccccc}',
-         r'\hline',
-         r'\hline',
-         r'& & 1961--2019 & 1961--1980 & 1980--2000 & 2000--2019 \\',
-         r'\hline',
-         r'Within-industry TFP growth & & ' + '{:.2f}'.format(productivity_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(productivity_2000_2019) + r'\% \\',
-         r'Baumol effects & & ' + '{:.2f}'.format(baumol_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(baumol_2000_2019) + r'\% \\',
-         r'Capital reallocation & & ' + '{:.2f}'.format(capital_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(capital_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(capital_2000_2019) + r'\% \\',
-         r'Labor reallocation & & ' + '{:.2f}'.format(labor_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(labor_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(labor_2000_2019) + r'\% \\',
-         r'\hline',
-         r'Total & & ' + '{:.2f}'.format(total_1961_2019) + r'\% & ' \
-                     + '{:.2f}'.format(total_1961_1980) + r'\% & ' \
-                     + '{:.2f}'.format(total_1980_2000) + r'\% & ' \
-                     + '{:.2f}'.format(total_2000_2019) + r'\% \\',
-         r'\hline',
-         r'\hline',
-         r'\end{tabular}',
-         r'\begin{tablenotes}[flushleft]',
-         r'\footnotesize',
-         r'\item \textit{Note}: This table presents the decomposition of average annual TFP growth into its different components for the periods 1961--2019, 1961--1980, 1980--2000, and 2000--2019, excluding the oil and gas extraction, finance/insurance/real estate, and mining industries.',
-         r'\end{tablenotes}',
-         r'\label{tab:tfp_decomposition_no_stagnant}',
-         r'\end{threeparttable}',
-         r'\end{table}']
-table.write('\n'.join(lines))
-table.close()
-
-########################################################################
-# Plot the TFP contribution of each industry                           #
 ########################################################################
 
 # Define a mapping for the industry labels
@@ -774,13 +460,7 @@ label_map = {
     'Wood product manufacturing [321]': 'Wood product manuf.'
 }
 
-# Calculate the different terms between 1961 and 2019
-df_i = df.copy(deep=True)
-df_i['within'] = df_i['b_1961'] * df_i['tfp_growth']
-df_i['between'] = (df_i['b'] - df_i['b_1961']) * df_i['tfp_growth']
-df_i['capital_reallocation'] = (df_i['b'] * df_i['alpha_k'] - df_i['omega_k'] * df_i['lambda_k']) * df_i['capital_growth']
-df_i['labor_reallocation'] = (df_i['b'] * df_i['alpha_l'] - df_i['omega_l'] * df_i['lambda_l']) * df_i['labor_growth']
-df_i['total'] = df_i['within'] + df_i['between'] + df_i['capital_reallocation'] + df_i['labor_reallocation']
+df_i = industry_terms(scopes[''], 1961, 2019)
 df_i['industry'] = df_i['industry'].map(label_map)
 df_i = df_i.loc[df_i['year'] > 1961, ['year', 'naics', 'industry', 'within', 'between', 'capital_reallocation', 'labor_reallocation', 'total']]
 df_i = df_i.groupby('naics', as_index=False).agg({'within': 'sum', 'between': 'sum', 'capital_reallocation': 'sum', 'labor_reallocation': 'sum', 'total': 'sum', 'industry': lambda x: x.unique()[0]})

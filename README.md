@@ -23,7 +23,7 @@ Use Python 3.12. For a new checkout, create the environment with `python3.12 -m 
 
 The scripts resolve paths from the checkout. Set up `data/` with links to the existing Dropbox datasets. The main analysis needs `data/lambda.csv` and the Statistics Canada table 36-10-0217-01 in `data/stats_can.h5`. The CPP note uses the same Statistics Canada table and `data/pwt110.dta`.
 
-`code/io_can.py` builds the input-output weights from the historical workbooks in `data/`. With the current cached Statistics Canada inputs it hits a matrix dimension mismatch. The main analysis runs with the existing `data/lambda.csv`.
+Rebuild the input-output weights with the historical workbooks and Statistics Canada tables 36-10-0001-01 and 36-10-0407-01 in the HDF5 cache. The rebuild reads the public commodity import archive `data/36100404-eng.zip` when present and downloads it to a temporary directory otherwise. Use `code/io_can.py --output /path/to/lambda.csv` to test a rebuild without changing the working dataset. The CSV contains the full and restricted network factor weights. The paper specifies the historical treatment of NAICS 115 and the domestic-sourcing assumptions.
 
 From the repository root, run the pipeline you need.
 

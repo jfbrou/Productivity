@@ -1,11 +1,18 @@
+import argparse
 from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from urllib.request import urlretrieve
+from zipfile import ZipFile
 import numpy as np
 import pandas as pd
 from stats_can import StatsCan
-from scipy import sparse
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / 'data'
+
+parser = argparse.ArgumentParser(description='Rebuild the Canadian input-output weights.')
+parser.add_argument('--output', type=Path, default=DATA_DIR / 'lambda.csv')
+args = parser.parse_args()
 
 sc = StatsCan(data_folder=DATA_DIR)
 
@@ -351,335 +358,73 @@ df_cl = df_cl[df_cl['year'] < 2020]
 # Map the industry name to the NAICS code
 df_cl['naics'] = df_cl['industry'].map(industry_to_naics)
 
-########################################################################
-# Prepare the Table 36-10-0001-01 Statistics Canada data (2013-2019)   # 
-########################################################################
+# The common boundaries used in the paper. The output keeps one row per
+# industry-year and adds factor weights for the two restricted boundaries.
+SCOPES = {'': set(), '_no_oge': {'211'}, '_no_stagnant': {'211', '212', '52-53'}}
+FACTORS = ['capital', 'labor']
+industries = sorted(df_cl['naics'].unique())
+if len(industries) != 39 or df_cl.duplicated(['year', 'naics']).any():
+    raise ValueError('Invalid industry-year keys in the productivity table')
+
+
+def book_flows(year):
+    """Read domestic intermediate flows and gross output from the same sheet."""
+    if year <= 2008:
+        name = f'IOTs national symmetric domestic and imports L-Public {year}.xls'
+        header, first_row, last_row = 13, 15, 107
+        codes = naics_agg_97_08
+    else:
+        name = ('IOTs national symmetric domestic and imports L61 2009.xls' if year == 2009
+                else f'IOTs national symmetric domestic and imports L97 {year}.xlsx')
+        header, first_row, last_row = 10, 12, None
+        codes = naics_agg
+
+    source = pd.read_excel(DATA_DIR / name, sheet_name='Domestic', header=None)
+
+    def industry_code(value):
+        if not isinstance(value, str):
+            return None
+        if year <= 2008:
+            return codes.get(value)
+        if value.startswith('BS') and value not in {'BS551113', 'BS610000', 'BS61000'}:
+            short = value[2:5]
+            return codes.get(short, short)
+        return None
+
+    supplier_codes = source.iloc[first_row:last_row, 1].map(industry_code)
+    buyer_codes = source.iloc[header].map(industry_code)
+    selected = supplier_codes.isin(industries)
+    purchasers = buyer_codes.isin(industries)
+    raw = source.iloc[first_row:last_row].loc[selected, purchasers].apply(pd.to_numeric, errors='coerce')
+    raw.index = supplier_codes.loc[selected]
+    raw.columns = buyer_codes.loc[purchasers]
+    flows = raw.groupby(level=0).sum().T.groupby(level=0).sum().T
+    gross = pd.to_numeric(source.iloc[first_row:last_row, -2].loc[selected], errors='raise').rename('output')
+    gross.index = pd.Index(supplier_codes.loc[selected].to_numpy(), name='supplier')
+    return flows, gross.groupby(level=0).sum()
+
+
+# Recent symmetric input-output tables are at basic prices. International
+# imports enter total uses with a negative sign. Allocate domestic supply
+# proportionally across destinations within each harmonized supplying group.
+recent = sc.table_to_df('36-10-0001-01').query("Valuation == 'Basic price'").copy()
+recent['year'] = recent['REF_DATE'].dt.year
+recent = recent[recent['year'].between(2013, 2019)]
+recent['supplier'] = recent['Supply'].str.extract(r'\[(BS\w+)\]')[0]
+recent = recent[~recent['supplier'].isin(['BS551113', 'BS610000'])].copy()
+recent['supplier'] = recent['supplier'].str[2:5].replace(naics_agg)
+buyer = recent['Use'].str.extract(r'\[(BS\w+)\]')[0]
+recent['buyer'] = buyer.where(~buyer.isin(['BS551113', 'BS610000'])).str[2:5].replace(naics_agg)
+
+
+def recent_flows(year):
+    table = recent[recent['year'] == year]
+    flows = table.pivot_table(index='supplier', columns='buyer', values='VALUE', aggfunc='sum')
+    output = table.loc[table['Use'] == 'Total use'].groupby('supplier')['VALUE'].sum()
+    imports = -table.loc[table['Use'].str.contains(r'\[INTIM')].groupby('supplier')['VALUE'].sum()
+    domestic = output / (output + imports.reindex(output.index, fill_value=0))
+    return flows.mul(domestic, axis=0), output
 
-# Retrieve the data from Table 36-10-0001-01
-df = sc.table_to_df('36-10-0001-01')
-
-# Restrict on basic prices
-df = df[df['Valuation'] == 'Basic price']
-
-# Keep the relevant columns
-df = df[['REF_DATE', 'Supply', 'Use', 'VALUE']].rename(columns={'REF_DATE': 'date', 'Supply': 'supply', 'Use': 'use', 'VALUE': 'value'})
-
-# Recode the date column to year
-df['year'] = df['date'].dt.year
-df = df.drop(columns=['date'])
-df = df[df['year'] < 2020]
-
-# Identify the "supply" and "use" codes
-df['supply_naics'] = df['supply'].str[-9:-1]
-df['use_naics'] = df['use'].str[-9:-1]
-
-# Only keep the supply and use codes that start with "BS" (business sector)
-df = df[df['supply_naics'].str.startswith('BS')]
-df = df[df['use_naics'].str.startswith('BS')]
-
-# Drop the supply and use codes "BS551113" and "BS610000"
-df = df[~df['supply_naics'].isin(['BS551113', 'BS610000'])]
-df = df[~df['use_naics'].isin(['BS551113', 'BS610000'])]
-
-# Define aggregated codes at the 3-digit NAICS level
-df['supply_naics_agg'] = df['supply_naics'].str[2:5]
-df['use_naics_agg'] = df['use_naics'].str[2:5]
-
-# Aggregate the data frame at the 3-digit NAICS level
-df = df.groupby(['supply_naics_agg', 'use_naics_agg', 'year'], as_index=False).agg({'value': 'sum'})
-
-# Map the aggregation grouping
-df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'] = df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'].map(naics_agg)
-df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'] = df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'].map(naics_agg)
-
-# Aggregate the data frame at the coarser 3-digit NAICS level
-df = df.groupby(['supply_naics_agg', 'use_naics_agg', 'year'], as_index=False).agg({'value': 'sum'})
-
-# Create a DataFrame with all possible combinations of codes
-all_naics = list(set(df['supply_naics_agg'].unique()) | set(df['use_naics_agg'].unique())) + ['capital', 'labor']
-df_all = pd.DataFrame([(supply, use, year) for supply in all_naics for use in all_naics for year in range(2013, 2019 + 1)], columns=['supply_naics_agg', 'use_naics_agg', 'year'])
-df = pd.merge(df_all, df, on=['supply_naics_agg', 'use_naics_agg', 'year'], how='left')
-
-# Include the capital and labor costs
-df_capital = df_cl[['capital_cost', 'naics', 'year']].rename(columns={'naics': 'use_naics_agg'})
-df_capital['supply_naics_agg'] = 'capital'
-df_capital['capital_cost'] = df_capital['capital_cost'] * 1000
-df = pd.merge(df, df_capital, on=['use_naics_agg', 'supply_naics_agg', 'year'], how='left')
-df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-df = df.drop(columns=['capital_cost'])
-df_labor = df_cl[['labor_cost', 'naics', 'year']].rename(columns={'naics': 'use_naics_agg'})
-df_labor['supply_naics_agg'] = 'labor'
-df_labor['labor_cost'] = df_labor['labor_cost'] * 1000
-df = pd.merge(df, df_labor, on=['supply_naics_agg', 'use_naics_agg', 'year'], how='left')
-df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-df = df.drop(columns=['labor_cost'])
-
-# Fill in the missing values with 0
-df.loc[df['value'].isna(), 'value'] = 0
-
-# Calculate the cost share of each industry
-df['cost_share'] = df.groupby(['year', 'use_naics_agg'])['value'].transform(lambda x: x / x.sum())
-df.loc[df['cost_share'].isna(), 'cost_share'] = 0
-
-# Sort the data frame by year, use_naics_agg, and supply_naics_agg
-df_13_19 = df.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-
-########################################################################
-# Prepare the I-O tables from Statistics Canada data for 2010-2012     # 
-########################################################################
-
-# Create an empty DataFrame
-df_10_12 = pd.DataFrame()
-
-# Iterate over the years 2010 to 2012
-for year in range(2010, 2012 + 1):
-    # Load the data
-    workbook = DATA_DIR / f'IOTs national symmetric domestic and imports L97 {year}.xlsx'
-    df = pd.read_excel(workbook, sheet_name="Domestic", header=None)
-
-    # Drop useless rows and columns
-    df = df.iloc[10:, :].drop(index=11).reset_index(drop=True)
-    df = df.drop(df.columns[[0, 2]], axis=1).iloc[:, :-1]
-
-    # Reshape the data
-    df.columns = df.iloc[0]
-    df = df[1:].reset_index(drop=True)
-    df = df.rename(columns={df.columns[0]: 'supply_naics'})
-    df = pd.melt(
-        df,
-        id_vars='supply_naics',
-        var_name='use_naics',
-        value_name='value'
-    )
-
-    # Convert the values to float
-    df['value'] = pd.to_numeric(df['value'], errors='coerce')
-
-    # Only keep the supply and use codes that start with "BS" (business sector)
-    df = df[df['supply_naics'].str.startswith('BS')]
-    df = df[df['use_naics'].str.startswith('BS')]
-
-    # Drop the supply and use codes "BS551113" and "BS610000"
-    df = df[~df['supply_naics'].isin(['BS551113', 'BS610000'])]
-    df = df[~df['use_naics'].isin(['BS551113', 'BS610000'])]
-
-    # Define aggregated codes at the 3-digit NAICS level
-    df['supply_naics_agg'] = df['supply_naics'].str[2:5]
-    df['use_naics_agg'] = df['use_naics'].str[2:5]
-
-    # Aggregate the data frame at the 3-digit NAICS level
-    df = df.groupby(['supply_naics_agg', 'use_naics_agg'], as_index=False).agg({'value': 'sum'})
-
-    # Map the aggregation grouping
-    df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'] = df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'].map(naics_agg)
-    df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'] = df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'].map(naics_agg)
-
-    # Aggregate the data frame at the coarser 3-digit NAICS level
-    df = df.groupby(['supply_naics_agg', 'use_naics_agg'], as_index=False).agg({'value': 'sum'})
-
-    # Create a DataFrame with all possible combinations of codes
-    all_naics = list(set(df['supply_naics_agg'].unique()) | set(df['use_naics_agg'].unique())) + ['capital', 'labor']
-    df_all = pd.DataFrame([(supply, use) for supply in all_naics for use in all_naics], columns=['supply_naics_agg', 'use_naics_agg'])
-    df = pd.merge(df_all, df, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-
-    # Include the capital and labor costs
-    df_capital = df_cl.loc[df_cl['year'] == year, ['capital_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_capital['supply_naics_agg'] = 'capital'
-    df_capital['capital_cost'] = df_capital['capital_cost'] * 1000
-    df = pd.merge(df, df_capital, on=['use_naics_agg', 'supply_naics_agg'], how='left')
-    df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-    df = df.drop(columns=['capital_cost'])
-    df_labor = df_cl.loc[df_cl['year'] == year, ['labor_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_labor['supply_naics_agg'] = 'labor'
-    df_labor['labor_cost'] = df_labor['labor_cost'] * 1000
-    df = pd.merge(df, df_labor, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-    df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-    df = df.drop(columns=['labor_cost'])
-
-    # Fill in the missing values with 0
-    df.loc[df['value'].isna(), 'value'] = 0
-
-    # Calculate the cost share of each industry
-    df['cost_share'] = df.groupby('use_naics_agg')['value'].transform(lambda x: x / x.sum())
-    df.loc[df['cost_share'].isna(), 'cost_share'] = 0
-
-    # Sort the data frame by year, use_naics_agg, and supply_naics_agg
-    df = df.sort_values(by=['use_naics_agg', 'supply_naics_agg'])
-
-    # Create the year column
-    df['year'] = year
-
-    # Append the data to the DataFrame
-    df_10_12 = pd.concat([df_10_12, df], ignore_index=True)
-
-# Sort the data frame by year, use_naics_agg, and supply_naics_agg
-df_10_12 = df_10_12.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-
-########################################################################
-# Prepare the I-O table from Statistics Canada data for 2009           # 
-########################################################################
-
-# Load the data
-df = pd.read_excel(DATA_DIR / 'IOTs national symmetric domestic and imports L61 2009.xls', sheet_name="Domestic", header=None)
-
-# Drop useless rows and columns
-df = df.iloc[10:, :].drop(index=11).reset_index(drop=True)
-df = df.drop(df.columns[[0, 2]], axis=1).iloc[:, :-1]
-
-# Reshape the data
-df.columns = df.iloc[0]
-df = df[1:].reset_index(drop=True)
-df = df.rename(columns={df.columns[0]: 'supply_naics'})
-df = pd.melt(
-    df,
-    id_vars='supply_naics',
-    var_name='use_naics',
-    value_name='value'
-)
-
-# Convert the values to float
-df['value'] = pd.to_numeric(df['value'], errors='coerce')
-
-# Only keep the supply and use codes that start with "BS" (business sector)
-df = df[df['supply_naics'].str.startswith('BS')]
-df = df[df['use_naics'].str.startswith('BS')]
-
-# Drop the supply and use code "BS61000"
-df = df[~df['supply_naics'].isin(['BS61000'])]
-df = df[~df['use_naics'].isin(['BS61000'])]
-
-# Define aggregated codes at the 3-digit NAICS level
-df['supply_naics_agg'] = df['supply_naics'].str[2:5]
-df['use_naics_agg'] = df['use_naics'].str[2:5]
-
-# Aggregate the data frame at the 3-digit NAICS level
-df = df.groupby(['supply_naics_agg', 'use_naics_agg'], as_index=False).agg({'value': 'sum'})
-
-# Map the aggregation grouping
-df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'] = df.loc[df['supply_naics_agg'].isin(naics_agg.keys()), 'supply_naics_agg'].map(naics_agg)
-df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'] = df.loc[df['use_naics_agg'].isin(naics_agg.keys()), 'use_naics_agg'].map(naics_agg)
-
-# Aggregate the data frame at the coarser 3-digit NAICS level
-df = df.groupby(['supply_naics_agg', 'use_naics_agg'], as_index=False).agg({'value': 'sum'})
-
-# Create a DataFrame with all possible combinations of codes
-all_naics = list(set(df['supply_naics_agg'].unique()) | set(df['use_naics_agg'].unique())) + ['capital', 'labor']
-df_all = pd.DataFrame([(supply, use) for supply in all_naics for use in all_naics], columns=['supply_naics_agg', 'use_naics_agg'])
-df = pd.merge(df_all, df, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-
-# Include the capital and labor costs
-df_capital = df_cl.loc[df_cl['year'] == 2009, ['capital_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-df_capital['supply_naics_agg'] = 'capital'
-df_capital['capital_cost'] = df_capital['capital_cost'] * 1000
-df = pd.merge(df, df_capital, on=['use_naics_agg', 'supply_naics_agg'], how='left')
-df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-df = df.drop(columns=['capital_cost'])
-df_labor = df_cl.loc[df_cl['year'] == 2009, ['labor_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-df_labor['supply_naics_agg'] = 'labor'
-df_labor['labor_cost'] = df_labor['labor_cost'] * 1000
-df = pd.merge(df, df_labor, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-df = df.drop(columns=['labor_cost'])
-
-# Fill in the missing values with 0
-df.loc[df['value'].isna(), 'value'] = 0
-
-# Calculate the cost share of each industry
-df['cost_share'] = df.groupby('use_naics_agg')['value'].transform(lambda x: x / x.sum())
-df.loc[df['cost_share'].isna(), 'cost_share'] = 0
-
-# Sort the data frame by year, use_naics_agg, and supply_naics_agg
-df_09 = df.sort_values(by=['use_naics_agg', 'supply_naics_agg'])
-
-# Create the year column
-df_09['year'] = 2009
-
-########################################################################
-# Prepare the I-O tables from Statistics Canada data for 1997-2008     # 
-########################################################################
-
-# Create an empty DataFrame
-df_97_08 = pd.DataFrame()
-
-# Iterate over the years 1997 to 2008
-for year in range(1997, 2008 + 1):
-    # Load the data
-    workbook = DATA_DIR / f'IOTs national symmetric domestic and imports L-Public {year}.xls'
-    df = pd.read_excel(workbook, sheet_name="Domestic", header=None)
-
-    # Drop useless rows and columns
-    df = df.iloc[13:107, :].drop(index=14).reset_index(drop=True)
-    df = df.drop(df.columns[[0, 2]], axis=1).iloc[:, :93]
-
-    # Reshape the data
-    df.columns = df.iloc[0]
-    df = df[1:].reset_index(drop=True)
-    df = df.rename(columns={df.columns[0]: 'supply_naics'})
-    df = pd.melt(
-        df,
-        id_vars='supply_naics',
-        var_name='use_naics',
-        value_name='value'
-    )
-
-    # Convert the values to float
-    df['value'] = pd.to_numeric(df['value'], errors='coerce')
-
-    # Drop the supply and use code "611A"
-    df = df[~df['supply_naics'].isin(['611A'])]
-    df = df[~df['use_naics'].isin(['611A'])]
-
-    # Rename the supply and use codes
-    df = df.rename(columns={'supply_naics': 'supply_naics_agg', 'use_naics': 'use_naics_agg'})
-
-    # Map the aggregation grouping
-    df.loc[df['supply_naics_agg'].isin(naics_agg_97_08.keys()), 'supply_naics_agg'] = df.loc[df['supply_naics_agg'].isin(naics_agg_97_08.keys()), 'supply_naics_agg'].map(naics_agg_97_08)
-    df.loc[df['use_naics_agg'].isin(naics_agg_97_08.keys()), 'use_naics_agg'] = df.loc[df['use_naics_agg'].isin(naics_agg_97_08.keys()), 'use_naics_agg'].map(naics_agg_97_08)
-
-    # Aggregate the data frame at the coarser 3-digit NAICS level
-    df = df.groupby(['supply_naics_agg', 'use_naics_agg'], as_index=False).agg({'value': 'sum'})
-
-    # Create a DataFrame with all possible combinations of codes
-    all_naics = list(set(df['supply_naics_agg'].unique()) | set(df['use_naics_agg'].unique())) + ['capital', 'labor']
-    df_all = pd.DataFrame([(supply, use) for supply in all_naics for use in all_naics], columns=['supply_naics_agg', 'use_naics_agg'])
-    df = pd.merge(df_all, df, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-
-    # Include the capital and labor costs
-    df_capital = df_cl.loc[df_cl['year'] == year, ['capital_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_capital['supply_naics_agg'] = 'capital'
-    df_capital['capital_cost'] = df_capital['capital_cost'] * 1000
-    df = pd.merge(df, df_capital, on=['use_naics_agg', 'supply_naics_agg'], how='left')
-    df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'capital') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-    df = df.drop(columns=['capital_cost'])
-    df_labor = df_cl.loc[df_cl['year'] == year, ['labor_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_labor['supply_naics_agg'] = 'labor'
-    df_labor['labor_cost'] = df_labor['labor_cost'] * 1000
-    df = pd.merge(df, df_labor, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-    df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'value'] = df.loc[(df['supply_naics_agg'] == 'labor') & ~df['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-    df = df.drop(columns=['labor_cost'])
-
-    # Fill in the missing values with 0
-    df.loc[df['value'].isna(), 'value'] = 0
-
-    # Calculate the cost share of each industry
-    df['cost_share'] = df.groupby('use_naics_agg')['value'].transform(lambda x: x / x.sum())
-    df.loc[df['cost_share'].isna(), 'cost_share'] = 0
-
-    # Sort the data frame by year, use_naics_agg, and supply_naics_agg
-    df = df.sort_values(by=['use_naics_agg', 'supply_naics_agg'])
-
-    # Create the year column
-    df['year'] = year
-
-    # Append the data to the DataFrame
-    df_97_08 = pd.concat([df_97_08, df], ignore_index=True)
-
-# Sort the data frame by year, use_naics_agg, and supply_naics_agg
-df_97_08 = df_97_08.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-
-########################################################################
-# Prepare the I-O tables from Statistics Canada data for 1961-2008     #
-########################################################################
 
 # Retrieve the data from Table 36-10-0407-01
 df = sc.table_to_df('36-10-0407-01')
@@ -695,6 +440,10 @@ df = df[df['year'] < 2020]
 # Create an input and an output DataFrame
 df_i = df[df['io'] == 'Inputs'].drop(columns=['io'])
 df_o = df[df['io'] == 'Outputs'].drop(columns=['io'])
+
+# Use total domestic commodity output to allocate imports and domestic supply.
+commodity_output = df_o[df_o['naics'] == 'Total industries'].pivot(
+    index='commodity', columns='year', values='value')
 
 # Map the aggregation grouping
 df_i = df_i[df_i['naics'].isin(naics_agg_61_08.keys())]
@@ -738,131 +487,115 @@ df_i['share'] = df_i['share'].fillna(0)
 df_i['value'] = df_i['value'] + df_i['value_fc3'] * df_i['share']
 df_i = df_i.drop(columns=['value_fc3', 'share'])
 
-# Drop the non-common commodities
-df_o = df_o[~df_o['commodity'].isin(set(df_o['commodity'].unique()) - set(df_i['commodity'].unique()))]
-df_i = df_i[~df_i['commodity'].isin(set(df_i['commodity'].unique()) - set(df_o['commodity'].unique()))]
 
-# Create an empty DataFrame
-df_61_08_ita = pd.DataFrame()
-df_61_08_cta = pd.DataFrame()
+# Early tables report commodity uses rather than domestic purchases by
+# supplying industry. Convert each use at the industry's domestic share of
+# commodity supply, using the recorded import values from table 36-10-0404-01.
+archive = DATA_DIR / '36100404-eng.zip'
+with TemporaryDirectory() as download:
+    imports_path = archive
+    if not archive.exists():
+        imports_path = Path(download) / archive.name
+        urlretrieve(f'https://www150.statcan.gc.ca/n1/tbl/csv/{archive.name}', imports_path)
+    with ZipFile(imports_path) as source:
+        imports = pd.read_csv(source.open('36100404.csv'), low_memory=False)
+imports = -imports.loc[imports['Final demand categories'] == 'Imports, international'].pivot(
+    index='Commodity', columns='REF_DATE', values='VALUE')
 
-# Iterate over the years 1961 to 2008
-for y in range(1961, 2008 + 1):
-    # Create the input and output DataFrames for the current year
-    U = df_i.loc[df_i['year'] == y].pivot_table(index='commodity', columns='naics', values='value', aggfunc='sum', fill_value=0).astype(float)
-    V = df_o.loc[df_o['year'] == y].pivot_table(index='commodity', columns='naics', values='value', aggfunc='sum', fill_value=0).astype(float)
-    U, V = U.align(V, join='outer', axis=0, fill_value=0)
-    x_ita = V.sum(axis=0)
-    x_cta = V.sum(axis=1)
-    Xinv_ita = 1 / x_ita.replace(0, float('inf'))
-    Xinv_cta = 1 / x_cta.replace(0, float('inf'))
-    B_ita = V.mul(Xinv_ita, axis=1)
-    B_cta = V.mul(Xinv_cta, axis=0)
-    Z_ita = B_ita.T.dot(U)
-    Z_cta = B_cta.T.dot(U)
-    Z_ita.index.name = 'supply_naics_agg'
-    Z_cta.index.name = 'supply_naics_agg'
-    Z_ita = Z_ita.reset_index().melt(id_vars='supply_naics_agg', var_name='use_naics_agg', value_name='value')
-    Z_cta = Z_cta.reset_index().melt(id_vars='supply_naics_agg', var_name='use_naics_agg', value_name='value')
 
-    # Create a DataFrame with all possible combinations of codes
-    all_naics_ita = list(set(Z_ita['supply_naics_agg'].unique()) | set(Z_ita['use_naics_agg'].unique())) + ['capital', 'labor']
-    all_naics_cta = list(set(Z_cta['supply_naics_agg'].unique()) | set(Z_cta['use_naics_agg'].unique())) + ['capital', 'labor']
-    Z_all_ita = pd.DataFrame([(supply, use) for supply in all_naics_ita for use in all_naics_ita], columns=['supply_naics_agg', 'use_naics_agg'])
-    Z_all_cta = pd.DataFrame([(supply, use) for supply in all_naics_cta for use in all_naics_cta], columns=['supply_naics_agg', 'use_naics_agg'])
-    Z_ita = pd.merge(Z_all_ita, Z_ita, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-    Z_cta = pd.merge(Z_all_cta, Z_cta, on=['supply_naics_agg', 'use_naics_agg'], how='left')
+def historical_flows(year):
+    use = df_i.loc[df_i['year'] == year].pivot_table(
+        index='commodity', columns='naics', values='value', aggfunc='sum')
+    make = df_o.loc[df_o['year'] == year].pivot_table(
+        index='commodity', columns='naics', values='value', aggfunc='sum').fillna(0)
+    use = use.reindex(make.index, fill_value=0).fillna(0)
+    domestic = commodity_output[year].reindex(make.index).fillna(0)
+    imports_year = imports[year].reindex(make.index).fillna(0)
+    total_supply = (domestic + imports_year).clip(lower=0)
+    # The source tables are rounded and the fictive-industry concordance
+    # changes some uses. Balance any excess use against available supply
+    # before allocating it, so the implied domestic final sales stay feasible.
+    gross_output = make.sum(axis=0)
+    capacity = pd.concat([total_supply, use.sum(axis=1), make.sum(axis=1)], axis=1).max(axis=1)
+    supplier_share = make.div(capacity.replace(0, np.nan), axis=0).fillna(0)
+    return supplier_share.T @ use, gross_output
 
-    # Include the capital and labor costs
-    df_capital = df_cl.loc[df_cl['year'] == y, ['capital_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_capital['supply_naics_agg'] = 'capital'
-    df_capital['capital_cost'] = df_capital['capital_cost']
-    Z_ita = pd.merge(Z_ita, df_capital, on=['use_naics_agg', 'supply_naics_agg'], how='left')
-    Z_cta = pd.merge(Z_cta, df_capital, on=['use_naics_agg', 'supply_naics_agg'], how='left')
-    Z_ita.loc[(Z_ita['supply_naics_agg'] == 'capital') & ~Z_ita['use_naics_agg'].isin(['capital', 'labor']), 'value'] = Z_ita.loc[(Z_ita['supply_naics_agg'] == 'capital') & ~Z_ita['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-    Z_cta.loc[(Z_cta['supply_naics_agg'] == 'capital') & ~Z_cta['use_naics_agg'].isin(['capital', 'labor']), 'value'] = Z_cta.loc[(Z_cta['supply_naics_agg'] == 'capital') & ~Z_cta['use_naics_agg'].isin(['capital', 'labor']), 'capital_cost']
-    Z_ita = Z_ita.drop(columns=['capital_cost'])
-    Z_cta = Z_cta.drop(columns=['capital_cost'])
-    df_labor = df_cl.loc[df_cl['year'] == y, ['labor_cost', 'naics']].rename(columns={'naics': 'use_naics_agg'})
-    df_labor['supply_naics_agg'] = 'labor'
-    df_labor['labor_cost'] = df_labor['labor_cost']
-    Z_ita = pd.merge(Z_ita, df_labor, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-    Z_cta = pd.merge(Z_cta, df_labor, on=['supply_naics_agg', 'use_naics_agg'], how='left')
-    Z_ita.loc[(Z_ita['supply_naics_agg'] == 'labor') & ~Z_ita['use_naics_agg'].isin(['capital', 'labor']), 'value'] = Z_ita.loc[(Z_ita['supply_naics_agg'] == 'labor') & ~Z_ita['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-    Z_cta.loc[(Z_cta['supply_naics_agg'] == 'labor') & ~Z_cta['use_naics_agg'].isin(['capital', 'labor']), 'value'] = Z_cta.loc[(Z_cta['supply_naics_agg'] == 'labor') & ~Z_cta['use_naics_agg'].isin(['capital', 'labor']), 'labor_cost']
-    Z_ita = Z_ita.drop(columns=['labor_cost'])
-    Z_cta = Z_cta.drop(columns=['labor_cost'])
 
-    # Fill in the missing values with 0
-    Z_ita.loc[Z_ita['value'].isna(), 'value'] = 0
-    Z_cta.loc[Z_cta['value'].isna(), 'value'] = 0
-
-    # Calculate the cost share of each industry
-    Z_ita['cost_share'] = Z_ita.groupby('use_naics_agg')['value'].transform(lambda x: x / x.sum())
-    Z_cta['cost_share'] = Z_cta.groupby('use_naics_agg')['value'].transform(lambda x: x / x.sum())
-    Z_ita.loc[Z_ita['cost_share'].isna(), 'cost_share'] = 0
-    Z_cta.loc[Z_cta['cost_share'].isna(), 'cost_share'] = 0
-
-    # Sort the data frame by year, use_naics_agg, and supply_naics_agg
-    Z_ita = Z_ita.sort_values(by=['use_naics_agg', 'supply_naics_agg'])
-    Z_cta = Z_cta.sort_values(by=['use_naics_agg', 'supply_naics_agg'])
-
-    # Append the data to the DataFrame
-    df_61_08_ita = pd.concat([df_61_08_ita, Z_ita.assign(year=y)], ignore_index=True)
-    df_61_08_cta = pd.concat([df_61_08_cta, Z_cta.assign(year=y)], ignore_index=True)
-
-# Sort the data frame by year, use_naics_agg, and supply_naics_agg
-df_61_08_ita = df_61_08_ita.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-df_61_08_cta = df_61_08_cta.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-
-# Only keep the years 1961 to 1996 from the CTA approach
-df_61_96 = df_61_08_cta[df_61_08_cta['year'] < 1997]
-
-########################################################################
-# Append the I-O tables across all years and calculate the lambda's    # 
-########################################################################
-
-# Concatenate the data frames
-df = pd.concat([df_13_19, df_10_12, df_09, df_97_08, df_61_96], ignore_index=True)
-df = pd.merge(df, df_cl[['year', 'naics', 'sales']].rename(columns={'naics': 'use_naics_agg'}), how='left', on=['year', 'use_naics_agg'])
-df = df.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg'])
-
-# Create the cost-based IO matrices for each year and calculate the lambda's
-df_lambda = pd.DataFrame([(year, naics) for naics in df_cl['naics'].unique() for year in df_cl['year'].unique()], columns=['year', 'naics']).sort_values(by=['year', 'naics'])
-df_lambda['lambda'] = np.nan
-df_lambda['lambda_k'] = np.nan
-df_lambda['lambda_l'] = np.nan
-df_lambda['wedge'] = np.nan
-for year in df_lambda['year'].unique():
-    df_year = df[df['year'] == year]
-    if year < 1997:
-        df_year['revenue_share'] = df_year['value'] / df_year['sales']
-    else:
-        df_year['revenue_share'] = df_year['value'] / (1000 * df_year['sales'])
-    df_year.loc[df_year['revenue_share'].isna(), 'revenue_share'] = 0
-    df_year_cost = df_year.pivot(index='use_naics_agg', columns='supply_naics_agg', values='cost_share')
-    df_year_revenue = df_year.pivot(index='use_naics_agg', columns='supply_naics_agg', values='revenue_share')
-    naics_list = df_year_cost.index.tolist()
-    Omega_tilde = sparse.csr_matrix(df_year_cost.values)
-    Omega = sparse.csr_matrix(df_year_revenue.values)
-    b = df_cl.loc[df_cl['year'] == year, ['naics', 'va']].sort_values(by=['naics'])['va'].values
+def network_weights(transactions, gross_output, factor_cost, selected):
+    """Solve cost-based Domar weights for the specified industry boundary."""
+    internal = transactions.loc[selected, selected]
+    # Domestic sales outside the retained production network are boundary demand.
+    demand = gross_output.loc[selected] - internal.sum(axis=1)
+    costs = pd.concat([internal.T, factor_cost.loc[selected, FACTORS]], axis=1)
+    total_cost = costs.sum(axis=1)
+    if not np.isfinite(costs.to_numpy()).all() or (total_cost <= 0).any():
+        raise ValueError('Missing or nonpositive network costs')
+    omega = costs.div(total_cost, axis=0)
+    omega = omega.reindex(index=[*selected, *FACTORS], fill_value=0)
+    b = demand.reindex(omega.index, fill_value=0)
+    if not np.isfinite(b.to_numpy()).all() or b.sum() <= 0:
+        raise ValueError('Network boundary sales are invalid')
     b = b / b.sum()
-    b = np.append(b, [0, 0])
-    lambda_tilde = np.matmul(b.transpose(), np.linalg.inv(np.eye(Omega_tilde.shape[0]) - Omega_tilde))
-    numerator = np.sum(np.matmul(Omega_tilde[:-2, :-2].todense(), Omega[:-2, :-2].todense()), axis=1)
-    denominator = np.sum(np.matmul(Omega[:-2, :-2].todense(), Omega[:-2, :-2].todense()), axis=1)
-    wedge = numerator / denominator
-    d_lambda = dict([(naics_list[i], lambda_tilde[0, i]) for i in range(len(naics_list) - 2)])
-    d_wedge = dict([(naics_list[i], wedge.flatten()[0, i]) for i in range(len(naics_list) - 2)])
-    df_lambda.loc[df_lambda['year'] == year, 'lambda'] = df_lambda[df_lambda['year'] == year]['naics'].map(d_lambda)
-    df_lambda.loc[df_lambda['year'] == year, 'lambda_k'] = lambda_tilde[0, -2]
-    df_lambda.loc[df_lambda['year'] == year, 'lambda_l'] = lambda_tilde[0, -1]
-    df_lambda.loc[df_lambda['year'] == year, 'wedge'] = df_lambda[df_lambda['year'] == year]['naics'].map(d_wedge)
+    if b.min() < -1e-12:
+        raise ValueError('Domestic intermediate sales exceed measured output')
+    system = np.eye(len(omega)) - omega.to_numpy().T
+    weights = pd.Series(np.linalg.solve(system, b), index=omega.index)
+    if not np.allclose(system @ weights, b, atol=1e-12):
+        raise ValueError('Network solve failed its residual check')
+    if not np.isclose(weights[FACTORS].sum(), 1, atol=1e-12) or (weights[FACTORS] <= 0).any():
+        raise ValueError('Network factor weights must be positive and sum to one')
+    return weights
 
-# Take the average of successive years
-df_lambda['lambda'] = df_lambda.groupby('naics')['lambda'].transform(lambda x: x.rolling(2).mean())
-df_lambda['lambda_k'] = df_lambda.groupby('naics')['lambda_k'].transform(lambda x: x.rolling(2).mean())
-df_lambda['lambda_l'] = df_lambda.groupby('naics')['lambda_l'].transform(lambda x: x.rolling(2).mean())
 
-# Save the data frame to a CSV file
-df_lambda.to_csv(DATA_DIR / 'lambda.csv', index=False)
+observations = []
+for year in range(1961, 2020):
+    if year < 1997:
+        transactions, output = historical_flows(year)
+    elif year < 2013:
+        transactions, output = book_flows(year)
+    else:
+        transactions, output = recent_flows(year)
+
+    missing = set(industries) - set(transactions.index)
+    if missing != ({'115'} if year <= 1980 else set()):
+        raise ValueError(f'{year}: unexpected missing suppliers {sorted(missing)}')
+    if set(transactions.columns) != set(transactions.index) or set(output.index) != set(transactions.index):
+        raise ValueError(f'{year}: supplier and purchaser coverage differ')
+    transactions = transactions.reindex(index=industries, columns=industries, fill_value=0).fillna(0)
+    output = output.reindex(industries, fill_value=0)
+    factor_cost = df_cl[df_cl['year'] == year].set_index('naics')[['capital_cost', 'labor_cost']]
+    factor_cost.columns = FACTORS
+    if year >= 1997:
+        factor_cost = factor_cost * 1000  # IO and KLEMS are in thousands and millions, respectively.
+    if factor_cost.reindex(industries).isna().any().any():
+        raise ValueError(f'{year}: missing primary-factor costs')
+
+    annual = pd.DataFrame({'year': year}, index=pd.Index(industries, name='naics'))
+    for suffix, excluded in SCOPES.items():
+        selected = [industry for industry in industries if industry not in excluded]
+        weights = network_weights(transactions, output, factor_cost, selected)
+        if not suffix:
+            annual['lambda'] = weights.loc[selected]
+        annual[f'lambda_k{suffix}'] = weights['capital']
+        annual[f'lambda_l{suffix}'] = weights['labor']
+    observations.append(annual.reset_index())
+
+df_lambda = pd.concat(observations, ignore_index=True).sort_values(['naics', 'year'])
+weight_columns = [name for name in df_lambda if name.startswith('lambda')]
+df_lambda[weight_columns] = df_lambda.groupby('naics')[weight_columns].transform(
+    lambda values: values.rolling(2).mean())
+
+# Write atomically beside the actual file so a failed build preserves the
+# preceding weights and the repository's Dropbox symlink stays intact.
+destination = args.output.resolve()
+with NamedTemporaryFile(mode='w', encoding='utf-8', newline='', dir=destination.parent,
+                        prefix='.lambda-', delete=False) as stream:
+    temporary = Path(stream.name)
+    try:
+        df_lambda.sort_values(['year', 'naics']).to_csv(stream, index=False)
+        stream.close()
+        temporary.chmod(destination.stat().st_mode & 0o777 if destination.exists() else 0o644)
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+print(f'Wrote {len(df_lambda)} industry-year weights to {args.output}')

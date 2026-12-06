@@ -10,17 +10,10 @@ for OECD countries.
 
 METHODOLOGY
 -----------
-The decomposition combines a labor productivity identity with Hulten's
-theorem to express d ln(Y/L) as three additive terms:
-
-    d ln(Y/L) = [1/(1-a)] * Within  +  [1/(1-a)] * Baumol  +  [a/(1-a)] * d ln(K/Y)
-                 ──────────────────     ──────────────────      ─────────────────────
-                   Within-industry       Reallocation              Capital deepening
-                        TFP               (Baumol)
-
-This is obtained by substituting the Hulten TFP decomposition
-(d ln A = Within + Baumol) into the labor productivity identity
-(d ln(Y/L) = [1/(1-a)] d ln A + [a/(1-a)] d ln(K/Y)).
+Domestic labor productivity is observed real value added per hour.
+The decomposition separates fixed-share industry TFP, changes in industry
+shares, capital per hour, labor composition, and a reconciliation term
+between observed output and the industry growth-accounting inputs.
 
 The script also computes a simple international comparison using
 Penn World Table 11.0 for OECD countries.
@@ -165,81 +158,14 @@ def compute_tfp_decomposition(df_ind, start, end, base_col):
     return result
 
 
-def amplify_decomp(decomp, yearly_df, start):
-    """Amplify within/baumol by 1/(1-alpha_bar) for LP decomposition.
-
-    Converts TFP-level within and Baumol terms to LP-level terms by
-    applying the amplification factor 1/(1-alpha_bar).
-    """
-    merged = pd.merge(decomp, yearly_df[['year', 'alpha_bar']], on='year', how='left')
-    merged['within_lp'] = merged['within'] / (1 - merged['alpha_bar'])
-    merged['baumol_lp'] = merged['baumol'] / (1 - merged['alpha_bar'])
-    # Start year: within=baumol=0, alpha_bar may be NaN -> set to 0
-    merged.loc[merged['year'] == start, ['within_lp', 'baumol_lp']] = 0.0
-    return merged
-
-
-def industry_lp_contrib(df_ind, yearly_df, start, end, base_col,
-                        capital_method='capital_cost_share',
-                        capital_base_col=None):
-    """Annualized industry contributions to aggregate LP growth.
-
-    The productivity component is decomposed exactly into:
-      - within-industry LP: S_{i,t0} * d ln A_{it} / (1 - alpha_bar_t)
-      - Baumol LP: (S_bar_{it} - S_{i,t0}) * d ln A_{it} / (1 - alpha_bar_t)
-
-    The capital term allocates the aggregate K/Y contribution across industries
-    using one of two exact methods:
-      - capital_cost_share: alpha_bar/(1-alpha_bar) * omega^K_bar_i * (d ln K_i - d ln Y)
-      - base_period_capital_share: base-period capital-cost share times the
-        aggregate K/Y contribution in each year
-    """
-    cols = ['year', 'industry', 's_bar', base_col, 'tfp_growth',
-            'omega_k_bar', 'capital_growth']
-    if capital_base_col is not None and capital_base_col not in cols:
-        cols.append(capital_base_col)
-
-    active = df_ind.loc[(df_ind['year'] > start) & (df_ind['year'] <= end), cols].copy()
-    active = pd.merge(active, yearly_df[['year', 'alpha_bar', 'dlnY', 'ky_contrib']],
-                      on='year', how='left')
-
-    active['within_lp_term'] = (
-        active[base_col] * active['tfp_growth'] / (1 - active['alpha_bar'])
-    )
-    active['baumol_lp_term'] = (
-        (active['s_bar'] - active[base_col]) * active['tfp_growth'] / (1 - active['alpha_bar'])
-    )
-
-    if capital_method == 'capital_cost_share':
-        active['capital_lp_term'] = (
-            active['alpha_bar'] / (1 - active['alpha_bar'])
-            * active['omega_k_bar']
-            * (active['capital_growth'] - active['dlnY'])
-        )
-    elif capital_method == 'base_period_capital_share':
-        if capital_base_col is None:
-            raise ValueError('capital_base_col is required for base_period_capital_share')
-        active['capital_weight'] = (
-            active[capital_base_col]
-            / active.groupby('year')[capital_base_col].transform('sum')
-        )
-        active['capital_lp_term'] = active['capital_weight'] * active['ky_contrib']
-    else:
-        raise ValueError(f'Unknown capital allocation method: {capital_method}')
-
-    contrib = (
-        100
-        * active.groupby('industry')[['within_lp_term', 'baumol_lp_term', 'capital_lp_term']].sum()
-        / (end - start)
-    )
-    contrib = contrib.rename(columns={
-        'within_lp_term': 'within_lp',
-        'baumol_lp_term': 'baumol_lp',
-        'capital_lp_term': 'capital_lp',
-    })
-    contrib['tfp_lp'] = contrib['within_lp'] + contrib['baumol_lp']
-    contrib['total_lp'] = contrib['tfp_lp'] + contrib['capital_lp']
-    return contrib
+def industry_lp_contrib(df_ind, yearly_df, start, end):
+    """Allocate growth of measured value added per hour to industries."""
+    cols = ['year', 'industry', 's_bar', 'va_growth', 'hours_change']
+    interval = df_ind.loc[df_ind['year'].between(start + 1, end), cols].copy()
+    interval = interval.merge(yearly_df[['year', 'log_mean_hours']], on='year', validate='many_to_one')
+    interval['total_lp'] = (interval['s_bar'] * interval['va_growth']
+                            - interval['hours_change'] / interval['log_mean_hours'])
+    return 100 * interval.groupby('industry')[['total_lp']].sum() / (end - start)
 
 
 def industry_tfp_contrib(df_ind, start, end, base_col):
@@ -359,12 +285,6 @@ rc('text.latex', preamble=r'\usepackage[sfdefault,light]{FiraSans}'
 
 PALETTE = ['#002855', '#26d07c', '#ff585d', '#f3d03e',
            '#0072ce', '#eb6fbd', '#00aec7', '#888b8d']
-
-CAPITAL_ALLOCATION_METHOD = 'capital_cost_share'
-CAPITAL_ALLOCATION_LABELS = {
-    'capital_cost_share': 'parts contemporaines de co\\^ut du capital',
-    'base_period_capital_share': 'parts de co\\^ut du capital du d\\\'ebut de sous-p\\\'eriode',
-}
 
 ########################################################################
 # Constants: industry classification and variable selection             #
@@ -581,6 +501,8 @@ RELEVANT_VARS = [
     'Labour input',                                    # Labor input index
     'Capital input',                                   # Capital input index
     'Gross domestic product (GDP)',                     # Nominal VA ($)
+    'Real gross domestic product (GDP)',                # Real VA index
+    'Hours worked',                                    # Hours, in millions
     'Labour compensation',                             # Nominal labor cost ($)
     'Capital cost'                                     # Nominal capital cost ($)
 ]
@@ -653,7 +575,7 @@ df = sc.table_to_df('36-10-0217-01')
 # Filter to the 39 leaf-level industries
 df = df[~df['North American Industry Classification System (NAICS)'].isin(DROP_LIST)]
 
-# Keep only the 6 relevant variables
+# Keep the industry productivity and input measures
 df = df[df['Multifactor productivity and related variables'].isin(RELEVANT_VARS)]
 
 # Reshape from long to wide: one row per (industry, year)
@@ -670,6 +592,8 @@ df = df.rename(columns={
     'Labour input': 'labor',
     'Capital input': 'capital',
     'Gross domestic product (GDP)': 'va',
+    'Real gross domestic product (GDP)': 'real_va',
+    'Hours worked': 'hours',
     'Labour compensation': 'labor_cost',
     'Capital cost': 'capital_cost'
 })
@@ -688,7 +612,8 @@ assert df['year'].min() == 1961, f'Data starts at {df["year"].min()}, expected 1
 assert df['year'].max() == 2019, f'Data ends at {df["year"].max()}, expected 2019'
 assert len(df) == n_industries * n_years, (
     f'Unbalanced panel: {len(df)} rows for {n_industries}x{n_years}')
-assert df[['tfp', 'capital', 'labor', 'va', 'labor_cost', 'capital_cost']].notna().all().all(), (
+core = df[['tfp', 'capital', 'labor', 'va', 'labor_cost', 'capital_cost', 'real_va', 'hours']]
+assert core.notna().all().all() and (core > 0).all().all(), (
     'Missing values in core variables')
 print(f'Panel: {n_industries} industries x {n_years} years = {len(df)} observations')
 
@@ -699,8 +624,11 @@ print(f'Panel: {n_industries} industries x {n_years} years = {len(df)} observati
 # --- Growth rates (log-differences within each industry) ---
 # d ln X_{it} = ln(X_{it}) - ln(X_{i,t-1})
 # These are NaN for 1961 (no previous year) and defined for 1962-2019.
-for var, col in [('tfp', 'tfp_growth'), ('capital', 'capital_growth'), ('labor', 'labor_growth')]:
+for var, col in [('tfp', 'tfp_growth'), ('capital', 'capital_growth'),
+                 ('labor', 'labor_growth'), ('real_va', 'va_growth')]:
     df[col] = df.groupby('naics')[var].transform(lambda x: np.log(x).diff())
+
+df['hours_change'] = df.groupby('naics')['hours'].diff()
 
 # --- Nominal VA shares ---
 # s_{it} = VA_{it} / sum_j VA_{jt}  (current-period share)
@@ -715,33 +643,16 @@ df['capital_cost_agg'] = df.groupby('year')['capital_cost'].transform('sum')
 df['omega_k'] = df['capital_cost'] / df['capital_cost_agg']
 df['omega_k_bar'] = df.groupby('naics')['omega_k'].transform(lambda x: x.rolling(2).mean())
 
-# --- Industry capital shares (for industry-level K/Y diagnostics) ---
-# alpha_{it} = capital_cost_{it} / VA_{it}
-# alpha_bar_{it} = (alpha_{it} + alpha_{i,t-1}) / 2
-df['alpha_industry'] = df['capital_cost'] / df['va']
-df['alpha_industry_bar'] = df.groupby('naics')['alpha_industry'].transform(
-    lambda x: x.rolling(2).mean())
-
 # --- Labor cost shares (for Divisia labor aggregation) ---
 # omega^L_{it} = labor_cost_{it} / sum_j labor_cost_{jt}
 df['labor_cost_agg'] = df.groupby('year')['labor_cost'].transform('sum')
 df['omega_l'] = df['labor_cost'] / df['labor_cost_agg']
 df['omega_l_bar'] = df.groupby('naics')['omega_l'].transform(lambda x: x.rolling(2).mean())
 
-# --- Base-period VA shares for subperiod decompositions ---
-# For 1961: use the 1962 Tornqvist average (first non-NaN value).
-# For 1980, 2000: use the Tornqvist average at those years.
-for base_year, label in [(1962, 's_1961'), (1980, 's_1980'), (2000, 's_2000')]:
-    base_shares = df.loc[df['year'] == base_year, ['naics', 's_bar']].rename(columns={'s_bar': label})
-    df = pd.merge(df, base_shares, on='naics', how='left')
-
-# --- Base-period capital-cost shares for capital-allocation diagnostics ---
-# We use the same reference years as for the VA shares above.
-for base_year, label in [(1962, 'omega_k_1961'), (1980, 'omega_k_1980'), (2000, 'omega_k_2000')]:
-    base_capital = df.loc[df['year'] == base_year, ['naics', 'omega_k_bar']].rename(
-        columns={'omega_k_bar': label}
-    )
-    df = pd.merge(df, base_capital, on='naics', how='left')
+# Hold the nominal value-added shares observed in the starting year fixed.
+for base_year in (1961, 1980, 2000):
+    base_shares = df.loc[df['year'] == base_year, ['naics', 's']].rename(columns={'s': f's_{base_year}'})
+    df = pd.merge(df, base_shares, on='naics', how='left', validate='many_to_one')
 
 # --- Validate Tornqvist weights ---
 # Shares should sum to ~1 across industries for each year (1962+).
@@ -774,276 +685,73 @@ assert max_disc < 1e-10, 'Industry-level growth rates inconsistent with index le
 # 3. Step 1: Aggregate labor productivity decomposition                 #
 ########################################################################
 
-# --- Aggregate capital share ---
-# alpha_t = sum_i capital_cost_{it} / sum_i VA_{it}
-# alpha_bar_t = (alpha_t + alpha_{t-1}) / 2  (Tornqvist average)
-agg = df.groupby('year').agg(
-    capital_cost_total=('capital_cost', 'sum'),
-    va_total=('va', 'sum')
-).reset_index()
-agg['alpha'] = agg['capital_cost_total'] / agg['va_total']
-agg['alpha_bar'] = agg['alpha'].rolling(2).mean()
+# Measure output directly as chained industry real value added and use
+# actual hours, an additive quantity. Keep labor services for composition.
+agg = df.groupby('year').agg(capital_cost_total=('capital_cost', 'sum'),
+                             labor_cost_total=('labor_cost', 'sum'),
+                             hours=('hours', 'sum'))
+agg['alpha_bar'] = (
+    agg['capital_cost_total'] / (agg['capital_cost_total'] + agg['labor_cost_total'])
+).rolling(2).mean()
+agg['dlnH'] = np.log(agg['hours']).diff()
+agg['log_mean_hours'] = (agg['hours'].diff() / agg['dlnH']).where(
+    agg['dlnH'] != 0, agg['hours'])
 
-# Sanity check: capital share in a reasonable range
-print(f'Aggregate capital share range: [{agg["alpha"].min():.3f}, {agg["alpha"].max():.3f}]')
-assert 0.25 < agg['alpha'].min() and agg['alpha'].max() < 0.55, (
-    'Capital share outside [0.25, 0.55]')
+df['dlnA_term'] = df['s_bar'] * df['tfp_growth']
+df['dlnK_term'] = df['omega_k_bar'] * df['capital_growth']
+df['dlnL_term'] = df['omega_l_bar'] * df['labor_growth']
+df['dlnY_term'] = df['s_bar'] * df['va_growth']
+yearly = df.groupby('year').agg(dlnA=('dlnA_term', 'sum'), dlnK=('dlnK_term', 'sum'),
+                               dlnL=('dlnL_term', 'sum'), dlnY=('dlnY_term', 'sum'))
+yearly = yearly.join(agg[['alpha_bar', 'dlnH', 'log_mean_hours']]).reset_index()
+yearly['lp'] = yearly['dlnY'] - yearly['dlnH']
+yearly['capital_per_hour'] = yearly['alpha_bar'] * (yearly['dlnK'] - yearly['dlnH'])
+yearly['labor_composition'] = (1 - yearly['alpha_bar']) * (yearly['dlnL'] - yearly['dlnH'])
+yearly['reconciliation'] = (yearly['dlnY'] - yearly['dlnA']
+                            - yearly['alpha_bar'] * yearly['dlnK']
+                            - (1 - yearly['alpha_bar']) * yearly['dlnL'])
+yearly['capital_per_service'] = yearly['alpha_bar'] * (yearly['dlnK'] - yearly['dlnL'])
+yearly['services_per_hour'] = yearly['dlnL'] - yearly['dlnH']
 
-# --- Aggregate growth rates via Tornqvist indices ---
-# Compute the weighted contributions at the industry level, then sum.
-df['dlnA_term'] = df['s_bar'] * df['tfp_growth']        # S_bar_i * d ln A_i
-df['dlnK_term'] = df['omega_k_bar'] * df['capital_growth']  # omega^K_i * d ln K_i
-df['dlnL_term'] = df['omega_l_bar'] * df['labor_growth']    # omega^L_i * d ln L_i
-
-# Aggregate by year (dropping 1961 where all terms are NaN)
-yearly = df.dropna(subset=['dlnA_term']).groupby('year').agg(
-    dlnA=('dlnA_term', 'sum'),  # Hulten aggregate TFP growth
-    dlnK=('dlnK_term', 'sum'),  # Divisia aggregate capital growth
-    dlnL=('dlnL_term', 'sum')   # Divisia aggregate labor growth
-).reset_index()
-
-yearly = pd.merge(yearly, agg[['year', 'alpha_bar']], on='year')
-
-# --- Production identity ---
-# d ln Y = d ln A + alpha_bar * d ln K + (1 - alpha_bar) * d ln L
-# This constructs aggregate output growth from the CRS production function.
-yearly['dlnY'] = (yearly['dlnA']
-                  + yearly['alpha_bar'] * yearly['dlnK']
-                  + (1 - yearly['alpha_bar']) * yearly['dlnL'])
-
-# --- Labor productivity and capital-output ratio growth ---
-yearly['dlnYL'] = yearly['dlnY'] - yearly['dlnL']   # d ln(Y/L)
-yearly['dlnKY'] = yearly['dlnK'] - yearly['dlnY']   # d ln(K/Y)
-yearly['dlnKL'] = yearly['dlnK'] - yearly['dlnL']   # d ln(K/L)
-
-# --- Decomposition ---
-# d ln(Y/L) = [1/(1-alpha_bar)] * d ln A + [alpha_bar/(1-alpha_bar)] * d ln(K/Y)
-yearly['tfp_contrib'] = yearly['dlnA'] / (1 - yearly['alpha_bar'])
-yearly['ky_contrib'] = yearly['alpha_bar'] / (1 - yearly['alpha_bar']) * yearly['dlnKY']
-
-# Alternative K/L decomposition:
-# d ln(Y/L) = d ln A + alpha_bar * d ln(K/L)
-# This is exact but, unlike the K/Y version, it attributes part of the
-# capital deepening induced by TFP to the capital term itself.
-yearly['tfp_kl'] = yearly['dlnA']
-yearly['kl_contrib'] = yearly['alpha_bar'] * yearly['dlnKL']
-
-# --- Identity check (exact by construction) ---
-residual_1 = (yearly['tfp_contrib'] + yearly['ky_contrib'] - yearly['dlnYL']).abs().max()
-print(f'\nStep 1 identity — max residual: {residual_1:.2e}')
-assert residual_1 < 1e-10, f'Step 1 identity fails: residual = {residual_1}'
-residual_1_kl = (yearly['tfp_kl'] + yearly['kl_contrib'] - yearly['dlnYL']).abs().max()
-print(f'Step 1 identity (K/L version) — max residual: {residual_1_kl:.2e}')
-assert residual_1_kl < 1e-10, f'Step 1 K/L identity fails: residual = {residual_1_kl}'
-
-# Prepend a 1961 baseline row (all zeros) for cumulative plots.
-# Growth rates are undefined for 1961; the cumsum starts at 0.
-row_1961 = pd.DataFrame({
-    'year': [1961], 'dlnA': [0.0], 'dlnK': [0.0], 'dlnL': [0.0],
-    'alpha_bar': [np.nan], 'dlnY': [0.0], 'dlnYL': [0.0],
-    'dlnKY': [0.0], 'dlnKL': [0.0],
-    'tfp_contrib': [0.0], 'ky_contrib': [0.0],
-    'tfp_kl': [0.0], 'kl_contrib': [0.0]
-})
-yearly = pd.concat([row_1961, yearly], ignore_index=True)
-
-########################################################################
-# 4. Step 2: Aggregate TFP decomposition (within vs Baumol)            #
-########################################################################
-
-decomp_full = compute_tfp_decomposition(df, 1961, 2019, 's_1961')
-decomp_61_80 = compute_tfp_decomposition(df, 1961, 1980, 's_1961')
-decomp_80_00 = compute_tfp_decomposition(df, 1980, 2000, 's_1980')
-decomp_00_19 = compute_tfp_decomposition(df, 2000, 2019, 's_2000')
-
-# --- Identity check: within + baumol = Hulten aggregate TFP ---
-# For years after the start year, decomp['total'] should equal yearly['dlnA'].
-for name, decomp, start in [('1961-2019', decomp_full, 1961),
-                             ('1961-1980', decomp_61_80, 1961),
-                             ('1980-2000', decomp_80_00, 1980),
-                             ('2000-2019', decomp_00_19, 2000)]:
-    merged = pd.merge(decomp[decomp['year'] > start], yearly[['year', 'dlnA']], on='year')
-    residual = (merged['total'] - merged['dlnA']).abs().max()
-    print(f'Step 2 identity ({name}) — max residual: {residual:.2e}')
-    assert residual < 1e-10, f'Step 2 identity fails for {name}'
-
-# --- Amplify within/baumol for 3-term LP decomposition ---
-# d ln(Y/L) = [1/(1-a)]*within + [1/(1-a)]*baumol + [a/(1-a)]*d ln(K/Y)
-decomp_full_lp = amplify_decomp(decomp_full, yearly, 1961)
-decomp_61_80_lp = amplify_decomp(decomp_61_80, yearly, 1961)
-decomp_80_00_lp = amplify_decomp(decomp_80_00, yearly, 1980)
-decomp_00_19_lp = amplify_decomp(decomp_00_19, yearly, 2000)
-
-# Identity check: within_lp + baumol_lp = tfp_contrib (year level)
-for name, dlp, start in [('1961-2019', decomp_full_lp, 1961),
-                          ('1961-1980', decomp_61_80_lp, 1961),
-                          ('1980-2000', decomp_80_00_lp, 1980),
-                          ('2000-2019', decomp_00_19_lp, 2000)]:
-    merged = pd.merge(dlp[dlp['year'] > start], yearly[['year', 'tfp_contrib']], on='year')
-    residual = (merged['within_lp'] + merged['baumol_lp'] - merged['tfp_contrib']).abs().max()
-    print(f'3-term amplification ({name}) — max residual: {residual:.2e}')
-    assert residual < 1e-10, f'3-term amplification fails for {name}'
-
-########################################################################
-# 5. Annualized growth rates and summary table                         #
-########################################################################
+valid = yearly['year'] > 1961
+assert np.allclose(yearly.loc[valid, 'lp'], yearly.loc[valid, [
+    'dlnA', 'capital_per_hour', 'labor_composition', 'reconciliation'
+]].sum(axis=1), atol=1e-12, rtol=0)
+assert np.allclose(yearly.loc[valid, 'lp'], yearly.loc[valid, [
+    'dlnA', 'capital_per_service', 'services_per_hour', 'reconciliation'
+]].sum(axis=1), atol=1e-12, rtol=0)
 
 PERIODS = [(1961, 2019), (1961, 1980), (1980, 2000), (2000, 2019)]
-DECOMPS = [decomp_full, decomp_61_80, decomp_80_00, decomp_00_19]
-
-# Panel A: Labor productivity decomposition
-lp      = [annualize(yearly, 'dlnYL', s, e) for s, e in PERIODS]
-tfp_c   = [annualize(yearly, 'tfp_contrib', s, e) for s, e in PERIODS]
-ky_c    = [annualize(yearly, 'ky_contrib', s, e) for s, e in PERIODS]
-tfp_kl_c = [annualize(yearly, 'tfp_kl', s, e) for s, e in PERIODS]
-kl_c     = [annualize(yearly, 'kl_contrib', s, e) for s, e in PERIODS]
-
-# Panel B: TFP decomposition
-tfp_agg = [annualize_decomp(d, 'total', s, e) for d, (s, e) in zip(DECOMPS, PERIODS)]
-within  = [annualize_decomp(d, 'within', s, e) for d, (s, e) in zip(DECOMPS, PERIODS)]
-baumol  = [annualize_decomp(d, 'baumol', s, e) for d, (s, e) in zip(DECOMPS, PERIODS)]
-
-# 3-term LP decomposition
-DECOMPS_LP = [decomp_full_lp, decomp_61_80_lp, decomp_80_00_lp, decomp_00_19_lp]
-within_lp = [annualize_decomp(d, 'within_lp', s, e) for d, (s, e) in zip(DECOMPS_LP, PERIODS)]
-baumol_lp = [annualize_decomp(d, 'baumol_lp', s, e) for d, (s, e) in zip(DECOMPS_LP, PERIODS)]
+DECOMPS = [compute_tfp_decomposition(df, start, end, f's_{start}') for start, end in PERIODS]
+decomp_full = DECOMPS[0]
+within = [annualize_decomp(decomp, 'within', s, e) for decomp, (s, e) in zip(DECOMPS, PERIODS)]
+baumol = [annualize_decomp(decomp, 'baumol', s, e) for decomp, (s, e) in zip(DECOMPS, PERIODS)]
+lp = [annualize(yearly, 'lp', s, e) for s, e in PERIODS]
+capital = [annualize(yearly, 'capital_per_hour', s, e) for s, e in PERIODS]
+labor_composition = [annualize(yearly, 'labor_composition', s, e) for s, e in PERIODS]
+recon = [annualize(yearly, 'reconciliation', s, e) for s, e in PERIODS]
+kl_c = [annualize(yearly, 'capital_per_service', s, e) for s, e in PERIODS]
+services_per_hour = [annualize(yearly, 'services_per_hour', s, e) for s, e in PERIODS]
+for i, (start, end) in enumerate(PERIODS):
+    active = DECOMPS[i].loc[lambda frame: frame['year'] > start].set_index('year')
+    assert np.allclose(active['total'], yearly.set_index('year').loc[start + 1:end, 'dlnA'])
+    assert np.isclose(lp[i], within[i] + baumol[i] + capital[i] + labor_composition[i] + recon[i])
 
 lp_slowdown_mid_late = lp[2] - lp[3]
-within_slowdown_mid_late = within_lp[2] - within_lp[3]
-baumol_worsening_mid_late = abs(baumol_lp[3] - baumol_lp[2])
-capital_offset_mid_late = ky_c[3] - ky_c[2]
-counterfactual_productivity_gap_2019 = (
-    100 * (np.exp((lp_slowdown_mid_late / 100) * (PERIODS[3][1] - PERIODS[3][0])) - 1)
-)
+counterfactual_productivity_gap_2019 = 100 * np.expm1(lp_slowdown_mid_late * (2019 - 2000) / 100)
 
-INDUSTRY_LP_PERIODS = [
-    ('1961--1980', 1961, 1980, 's_1961', 'omega_k_1961', tfp_c[1], ky_c[1], lp[1]),
-    ('1980--2000', 1980, 2000, 's_1980', 'omega_k_1980', tfp_c[2], ky_c[2], lp[2]),
-    ('2000--2019', 2000, 2019, 's_2000', 'omega_k_2000', tfp_c[3], ky_c[3], lp[3]),
-]
 industry_lp_contrib_by_period = {}
-print('\nIndustry LP contribution method: '
-      f'{CAPITAL_ALLOCATION_LABELS[CAPITAL_ALLOCATION_METHOD]}')
-for label, start, end, base_col, capital_base_col, tfp_target, ky_target, lp_target in INDUSTRY_LP_PERIODS:
-    contrib = industry_lp_contrib(
-        df,
-        yearly,
-        start,
-        end,
-        base_col,
-        capital_method=CAPITAL_ALLOCATION_METHOD,
-        capital_base_col=capital_base_col,
-    ).sort_values('total_lp')
-    tfp_residual = abs(contrib['tfp_lp'].sum() - tfp_target)
-    capital_residual = abs(contrib['capital_lp'].sum() - ky_target)
-    total_residual = abs(contrib['total_lp'].sum() - lp_target)
-    print(f'Industry LP contributions ({label}) — residuals: '
-          f'TFP={tfp_residual:.2e}, capital={capital_residual:.2e}, total={total_residual:.2e}')
-    assert tfp_residual < 1e-10, f'Industry TFP contributions fail for {label}'
-    assert capital_residual < 1e-10, f'Industry capital contributions fail for {label}'
-    assert total_residual < 1e-10, f'Industry LP contributions fail for {label}'
-    industry_lp_contrib_by_period[label] = contrib
+for i, (start, end) in enumerate(PERIODS[1:], start=1):
+    contrib = industry_lp_contrib(df, yearly, start, end).sort_values('total_lp')
+    assert np.isclose(contrib['total_lp'].sum(), lp[i], atol=1e-10, rtol=0)
+    industry_lp_contrib_by_period[f'{start}--{end}'] = contrib
 
-# Print summary
-print('\n--- Annualized growth rates (%) ---')
-header = f'{"":30s} {"1961-2019":>10s} {"1961-1980":>10s} {"1980-2000":>10s} {"2000-2019":>10s}'
-print(header)
-print('-' * len(header))
-print(f'{"d ln(Y/L)":30s} {lp[0]:10.2f} {lp[1]:10.2f} {lp[2]:10.2f} {lp[3]:10.2f}')
-print(f'{"  Within-industry TFP":30s} {within_lp[0]:10.2f} {within_lp[1]:10.2f} {within_lp[2]:10.2f} {within_lp[3]:10.2f}')
-print(f'{"  Reallocation (Baumol)":30s} {baumol_lp[0]:10.2f} {baumol_lp[1]:10.2f} {baumol_lp[2]:10.2f} {baumol_lp[3]:10.2f}')
-print(f'{"  K/Y contribution":30s} {ky_c[0]:10.2f} {ky_c[1]:10.2f} {ky_c[2]:10.2f} {ky_c[3]:10.2f}')
-print(f'{"d ln A (Hulten)":30s} {tfp_agg[0]:10.2f} {tfp_agg[1]:10.2f} {tfp_agg[2]:10.2f} {tfp_agg[3]:10.2f}')
-print(f'{"  Within-industry":30s} {within[0]:10.2f} {within[1]:10.2f} {within[2]:10.2f} {within[3]:10.2f}')
-print(f'{"  Composition (Baumol)":30s} {baumol[0]:10.2f} {baumol[1]:10.2f} {baumol[2]:10.2f} {baumol[3]:10.2f}')
-print('\n--- Alternative K/L decomposition (%) ---')
-print(header)
-print('-' * len(header))
-print(f'{"d ln(Y/L)":30s} {lp[0]:10.2f} {lp[1]:10.2f} {lp[2]:10.2f} {lp[3]:10.2f}')
-print(f'{"  Within-industry TFP":30s} {within[0]:10.2f} {within[1]:10.2f} {within[2]:10.2f} {within[3]:10.2f}')
-print(f'{"  Reallocation (Baumol)":30s} {baumol[0]:10.2f} {baumol[1]:10.2f} {baumol[2]:10.2f} {baumol[3]:10.2f}')
-print(f'{"  K/L contribution":30s} {kl_c[0]:10.2f} {kl_c[1]:10.2f} {kl_c[2]:10.2f} {kl_c[3]:10.2f}')
+print('Domestic decomposition (annual log percentage points)')
+print(pd.DataFrame({
+    'Output per hour': lp, 'Within': within, 'Baumol': baumol, 'Capital/hour': capital,
+    'Labor composition': labor_composition, 'Reconciliation': recon, 'Capital/services': kl_c,
+}, index=[f'{start}-{end}' for start, end in PERIODS]).to_string(float_format=lambda rate: f'{rate:.6f}'))
 
-########################################################################
-# 6. Benchmarking against productivity.py (Baqaee-Farhi decomposition) #
-########################################################################
-
-# The existing productivity.py decomposes TFP using the Baqaee-Farhi
-# framework, which adds capital and labor reallocation terms:
-#   Total(BF) = Within + Baumol + Capital_realloc + Labor_realloc
-#
-# Our Hulten TFP = Within + Baumol (no reallocation terms).
-# The Within and Baumol components should match exactly between the two
-# codes, since they use the same data, weights, and base-period shares.
-#
-# Reference values from tables/tfp_decomposition.tex (generated by
-# productivity.py):
-BENCHMARK = {
-    'within': [0.78, 1.11, 0.76, 0.12],
-    'baumol': [-0.27, -0.08, -0.16, -0.20],
-    'total_bf': [0.50, 0.99, 0.60, -0.09],  # includes reallocation
-}
-
-print('\n--- Benchmark against productivity.py ---')
-print(f'{"":25s} {"note.py":>8s} {"prod.py":>8s} {"diff":>8s}')
-all_pass = True
-for i, (s, e) in enumerate(PERIODS):
-    label = f'{s}-{e}'
-    # Within-industry TFP
-    diff_w = within[i] - BENCHMARK['within'][i]
-    match_w = abs(diff_w) < 0.015  # tolerance for rounding to 2 decimals
-    print(f'  Within {label:12s}  {within[i]:8.2f} {BENCHMARK["within"][i]:8.2f} {diff_w:+8.4f} {"OK" if match_w else "MISMATCH"}')
-    all_pass = all_pass and match_w
-    # Baumol
-    diff_b = baumol[i] - BENCHMARK['baumol'][i]
-    match_b = abs(diff_b) < 0.015
-    print(f'  Baumol {label:12s}  {baumol[i]:8.2f} {BENCHMARK["baumol"][i]:8.2f} {diff_b:+8.4f} {"OK" if match_b else "MISMATCH"}')
-    all_pass = all_pass and match_b
-
-# Hulten TFP vs Baqaee-Farhi TFP (should differ by reallocation terms)
-print('\n  Hulten TFP vs Baqaee-Farhi TFP (difference = reallocation terms):')
-for i, (s, e) in enumerate(PERIODS):
-    diff_r = tfp_agg[i] - BENCHMARK['total_bf'][i]
-    print(f'    {s}-{e}: Hulten={tfp_agg[i]:.2f}%, BF={BENCHMARK["total_bf"][i]:.2f}%, '
-          f'reallocation gap={diff_r:+.2f}%')
-
-assert all_pass, 'Benchmark comparison failed — Within/Baumol values do not match productivity.py'
-print('\nAll benchmark checks passed.')
-
-# --- Additional cross-validations ---
-# Conesa & Pujolas (2019) report TFP growth of 0.16% per year for 2002-2014.
-# Our Hulten TFP should be close (they use a different methodology).
-mask_cp = (yearly['year'] > 2002) & (yearly['year'] <= 2014)
-dlnA_cp = 100 * yearly.loc[mask_cp, 'dlnA'].sum() / (2014 - 2002)
-print(f'\nAggregate TFP growth 2002-2014: {dlnA_cp:.2f}%')
-print(f'  Conesa & Pujolas (2019) report: 0.16%')
-print(f'  Difference likely due to methodology (they use aggregate data, we use Hulten)')
-
-# Panel A identity: TFP contribution + K/Y contribution = d ln(Y/L)
-for i, (s, e) in enumerate(PERIODS):
-    residual = abs(tfp_c[i] + ky_c[i] - lp[i])
-    assert residual < 1e-10, f'Panel A identity fails for {s}-{e}'
-print('Panel A identity check (TFP + K/Y = LP): passed for all periods')
-
-# 3-term identity: within_lp + baumol_lp + ky_c = d ln(Y/L)
-for i, (s, e) in enumerate(PERIODS):
-    residual = abs(within_lp[i] + baumol_lp[i] + ky_c[i] - lp[i])
-    assert residual < 1e-10, f'3-term LP identity fails for {s}-{e}'
-print('3-term LP identity check (Within + Baumol + K/Y = LP): passed for all periods')
-
-# K/L identity: within + baumol + alpha*dln(K/L) = d ln(Y/L)
-for i, (s, e) in enumerate(PERIODS):
-    residual = abs(within[i] + baumol[i] + kl_c[i] - lp[i])
-    assert residual < 1e-10, f'K/L identity fails for {s}-{e}'
-print('K/L identity check (Within + Baumol + K/L = LP): passed for all periods')
-
-# Panels A-B consistency: annualized d ln A should match between panels.
-# Panel A derives d ln A from yearly['dlnA']; Panel B from decomp['total'].
-for i, (s, e) in enumerate(PERIODS):
-    dlnA_from_A = annualize(yearly, 'dlnA', s, e)
-    residual = abs(dlnA_from_A - tfp_agg[i])
-    assert residual < 1e-10, f'Panel A-B consistency fails for {s}-{e}'
-print('Panel A-B consistency check (d ln A same in both): passed for all periods')
 
 ########################################################################
 # 7. Figure 1: LP slowdown bridge (1980-2000 to 2000-2019)             #
@@ -1052,23 +760,16 @@ print('Panel A-B consistency check (d ln A same in both): passed for all periods
 fig, ax = setup_figure()
 
 bridge_labels = [
-    '1980--2000',
-    'PTF intra-\nsectorielle',
-    r"R\'eallocation",
-    'Capital',
-    '2000--2019',
+    '1980--2000', 'PTF intra-\nsectorielle', r"R\'eallocation", 'Capital',
+    'Composition\ndu travail', r"\'Ecart" + "\n" + r"d'agr\'egation", '2000--2019',
 ]
 x = np.arange(len(bridge_labels))
 width = 0.72
 
 start_level = lp[2]
-steps = [-within_slowdown_mid_late, -baumol_worsening_mid_late, capital_offset_mid_late]
-step_colors = [PALETTE[2], PALETTE[2], PALETTE[1]]
-step_labels = [
-    format_fr_number(-within_slowdown_mid_late, 2),
-    format_fr_number(-baumol_worsening_mid_late, 2),
-    '+' + format_fr_number(capital_offset_mid_late, 2),
-]
+steps = [values[3] - values[2] for values in (within, baumol, capital, labor_composition, recon)]
+step_colors = [PALETTE[2] if step < 0 else PALETTE[1] for step in steps]
+step_labels = [('+' if step > 0 else '') + format_fr_number(step, 2) for step in steps]
 
 ax.bar(x[0], start_level, width, color=PALETTE[0], alpha=0.95)
 ax.text(x[0], start_level + 0.05, format_fr_number(start_level, 2),
@@ -1105,9 +806,9 @@ ax.text(0.98, 0.88,
         fontsize=10, color=PALETTE[0], fontweight='bold')
 
 ax.set_xticks(x)
-ax.set_xticklabels(bridge_labels, fontsize=10)
-ax.set_ylim(0, 1.50)
-yticks = np.arange(0, 1.50 + 0.001, 0.25)
+ax.set_xticklabels(bridge_labels, fontsize=9)
+ax.set_ylim(0, 2.10)
+yticks = np.arange(0, 2.0 + 0.001, 0.5)
 ax.set_yticks(yticks)
 ax.set_yticklabels([format_fr_number(tick, 2) for tick in yticks], fontsize=11)
 ax.set_ylabel(r'Croissance annualis\'ee (p.p.)', fontsize=11, rotation=0, ha='left')
@@ -1235,8 +936,7 @@ for label, panel, _ in panel_data:
     print(f'  {label}: top positive contributors')
     for name, row in panel.nlargest(3, 'total_lp').iterrows():
         clean_name = re.sub(r'\s*\[.*?\]', '', name)
-        print(f'    {clean_name}: total={row["total_lp"]:+.2f} pp '
-              f'(PTF={row["tfp_lp"]:+.2f}, capital={row["capital_lp"]:+.2f})')
+        print(f'    {clean_name}: total={row["total_lp"]:+.2f} pp')
 
 ########################################################################
 # 10. Figure 4: Baumol scatter (VA share change vs TFP growth)         #
@@ -1402,10 +1102,12 @@ with open(TAB_DIR / 'note_decomposition.tex', 'w') as f:
         r'\toprule',
         r'& 1961--2019 & 1961--1980 & 1980--2000 & \textbf{2000--2019} \\',
         r'\midrule',
-        row(r'$\Delta \ln(Y/L)$', lp),
-        row(r'\quad PTF intra-sectorielle', within_lp),
-        row(r"\quad R\'eallocation", baumol_lp),
-        row(r'\quad Capital', ky_c),
+        row(r'$\Delta \ln(Y/H)$', lp),
+        row(r'\quad PTF intra-sectorielle', within),
+        row(r"\quad R\'eallocation", baumol),
+        row(r'\quad Capital par heure ($K/H$)', capital),
+        row(r'\quad Composition du travail', labor_composition),
+        row(r"\quad \'Ecart d'agr\'egation", recon),
         r'\bottomrule',
         r'\end{tabular}',
         r'\begin{tablenotes}\footnotesize',
@@ -1430,18 +1132,17 @@ with open(TAB_DIR / 'note_decomposition_kl.tex', 'w') as f:
         r'\toprule',
         r'& 1961--2019 & 1961--1980 & 1980--2000 & \textbf{2000--2019} \\',
         r'\midrule',
-        row(r'$\Delta \ln(Y/L)$', lp),
+        row(r'$\Delta \ln(Y/H)$', lp),
         row(r'\quad PTF intra-sectorielle', within),
         row(r"\quad R\'eallocation", baumol),
-        row(r'\quad Capital ($K/L$)', kl_c),
+        row(r'\quad Capital par unit\'e de travail ($K/L$)', kl_c),
+        row(r'\quad Services de travail par heure', services_per_hour),
+        row(r"\quad \'Ecart d'agr\'egation", recon),
         r'\bottomrule',
         r'\end{tabular}',
         r'\begin{tablenotes}\footnotesize',
-        r"\item \textit{Note}\,: D\'ecomposition alternative avec $K/L$, "
-        r"pour laquelle $\Delta \ln(Y/L) = \Delta \ln A + \bar\alpha\,\Delta \ln(K/L)$. "
-        r"Contrairement \`a la version principale avec $K/Y$, cette variante attribue "
-        r"une partie de l'accumulation de capital induite par la PTF \`a la composante capital. "
-        r"Les trois composantes s'additionnent exactement \`a $\Delta \ln(Y/L)$. "
+        r"\item \textit{Note}\,: Le capital est rapport\'e aux services de travail ($L$). "
+        r"La croissance des services de travail par heure ($H$) est pr\'esent\'ee s\'epar\'ement. "
         r"Source\,: Statistique Canada, tableau 36-10-0217-01.",
         r'\end{tablenotes}',
         r'\end{threeparttable}',
@@ -1683,7 +1384,7 @@ if not intl_growth.empty and (intl_growth['countrycode'] == 'CAN').any():
 
 with open(TAB_DIR / 'note_lp_levels.tex', 'w') as f:
     lines = [
-        r'\begin{table}[p]',
+        r'\begin{table}[H]',
         r'\centering',
         r'\sffamily',
         r'\scriptsize',
@@ -1794,22 +1495,14 @@ print(f'Table 3 (OECD LP growth decomposition) saved to {TAB_DIR / "note_interna
 
 with open(TAB_DIR / 'note_numbers.tex', 'w') as f:
     lines = [
-        r'\newcommand{\LPGrowthEarly}{' + format_fr_number(lp[1], 1) + r'}',
         r'\newcommand{\LPGrowthMid}{' + format_fr_number(lp[2], 2) + r'}',
-        r'\newcommand{\LPGrowthLate}{' + format_fr_number(lp[3], 1) + r'}',
-        r'\newcommand{\WithinContributionEarly}{' + format_fr_number(within_lp[1], 2) + r'}',
-        r'\newcommand{\WithinContributionMid}{' + format_fr_number(within_lp[2], 2) + r'}',
-        r'\newcommand{\WithinContributionLate}{' + format_fr_number(within_lp[3], 2) + r'}',
+        r'\newcommand{\LPGrowthLate}{' + format_fr_number(lp[3], 2) + r'}',
         r'\newcommand{\LPSlowdownMidLate}{' + format_fr_number(lp_slowdown_mid_late, 2) + r'}',
-        r'\newcommand{\WithinSlowdownMidLate}{' + format_fr_number(within_slowdown_mid_late, 2) + r'}',
-        r'\newcommand{\ReallocationWorseningMidLate}{' + format_fr_number(baumol_worsening_mid_late, 2) + r'}',
-        r'\newcommand{\CapitalOffsetMidLate}{' + format_fr_number(capital_offset_mid_late, 2) + r'}',
+        r'\newcommand{\WithinSlowdownMidLate}{' + format_fr_number(within[2] - within[3], 2) + r'}',
+        r'\newcommand{\ReallocationWorseningMidLate}{' + format_fr_number(baumol[2] - baumol[3], 2) + r'}',
         r'\newcommand{\CounterfactualProductivityGapLate}{' + format_fr_number(counterfactual_productivity_gap_2019, 1) + r'}',
-        r'\newcommand{\ReallocationContributionEarly}{' + format_fr_number(baumol_lp[1], 2) + r'}',
-        r'\newcommand{\ReallocationContributionMid}{' + format_fr_number(baumol_lp[2], 2) + r'}',
-        r'\newcommand{\ReallocationContributionLate}{' + format_fr_number(baumol_lp[3], 2) + r'}',
-        r'\newcommand{\CapitalContributionMid}{' + format_fr_number(ky_c[2], 2) + r'}',
-        r'\newcommand{\CapitalContributionLate}{' + format_fr_number(ky_c[3], 2) + r'}',
+        r'\newcommand{\CapitalContributionMid}{' + format_fr_number(capital[2], 2) + r'}',
+        r'\newcommand{\CapitalContributionLate}{' + format_fr_number(capital[3], 2) + r'}',
         r'\newcommand{\CanadaLPRelativeUS}{' + format_fr_number(ca_lev["yl_rel"], 0) + r'}',
         r'\newcommand{\CanadaTFPRelativeUS}{' + format_fr_number(ca_lev["tfp_rel"], 0) + r'}',
         r'\newcommand{\CanadaKYRelativeUS}{' + format_fr_number(ca_lev["ky_rel"], 0) + r'}',
