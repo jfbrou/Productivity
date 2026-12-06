@@ -7,57 +7,22 @@ import numpy as np
 import pandas as pd
 from stats_can import StatsCan
 
+from industry_accounts import industry_to_naics, network_weights
+from bilateral_industries import aggregate_network, CANADA_GROUPS
+
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / 'data'
 
 parser = argparse.ArgumentParser(description='Rebuild the Canadian input-output weights.')
-parser.add_argument('--output', type=Path, default=DATA_DIR / 'lambda.csv')
+parser.add_argument('--output', type=Path)
+parser.add_argument('--matched', action='store_true', help='Use the Canada--U.S. industry boundary for 1980--2019.')
 args = parser.parse_args()
+if args.matched and (args.output is None or args.output.resolve() == (DATA_DIR / 'lambda.csv').resolve()):
+    parser.error('--matched requires a separate --output path')
+if args.output is None:
+    args.output = DATA_DIR / 'lambda.csv'
 
 sc = StatsCan(data_folder=DATA_DIR)
-
-# Define a dictionary to map industry names to their corresponding NAICS codes
-industry_to_naics = {
-    'Accommodation and food services [72]': '72',
-    'Administrative and support, waste management and remediation services [56]': '56',
-    'Arts, entertainment and recreation [71]': '71',
-    'Beverage and tobacco product manufacturing [312]': '312',
-    'Chemical manufacturing [325]': '325',
-    'Clothing, Leather and allied product manufacturing': '315-316',
-    'Computer and electronic product manufacturing [334]': '334',
-    'Construction [23]': '23', 
-    'Crop and animal production': '111-112',
-    'Electrical equipment, appliance and component manufacturing [335]': '335',
-    'Fabricated metal product manufacturing [332]': '332',
-    'Finance, insurance, real estate and renting and leasing': '52-53',
-    'Fishing, hunting and trapping [114]': '114', 
-    'Food manufacturing [311]': '311',
-    'Forestry and logging [113]': '113',
-    'Furniture and related product manufacturing [337]': '337',
-    'Health care and social assistance (except hospitals)': '62',
-    'Information and cultural industries [51]': '51',
-    'Machinery manufacturing [333]': '333',
-    'Mining (except oil and gas) [212]': '212',
-    'Miscellaneous manufacturing [339]': '339',
-    'Non-metallic mineral product manufacturing [327]': '327',
-    'Oil and gas extraction [211]': '211',
-    'Other services (except public administration) [81]': '81',
-    'Paper manufacturing [322]': '322',
-    'Petroleum and coal products manufacturing [324]': '324',
-    'Plastics and rubber products manufacturing [326]': '326',
-    'Primary metal manufacturing [331]': '331',
-    'Printing and related support activities [323]': '323',
-    'Professional, scientific and technical services [54]': '54',
-    'Retail trade [44-45]': '44-45',
-    'Support activities for agriculture and forestry [115]': '115',
-    'Support activities for mining and oil and gas extraction [213]': '213',
-    'Textile and textile product mills': '313-314',
-    'Transportation and warehousing [48-49]': '48-49',
-    'Transportation equipment manufacturing [336]': '336', 
-    'Utilities [221]': '221',
-    'Wholesale trade [41]': '41', 
-    'Wood product manufacturing [321]': '321'
-}
 
 # Define a NAICS aggregation grouping for 2009-2012
 naics_agg = {
@@ -521,34 +486,8 @@ def historical_flows(year):
     return supplier_share.T @ use, gross_output
 
 
-def network_weights(transactions, gross_output, factor_cost, selected):
-    """Solve cost-based Domar weights for the specified industry boundary."""
-    internal = transactions.loc[selected, selected]
-    # Domestic sales outside the retained production network are boundary demand.
-    demand = gross_output.loc[selected] - internal.sum(axis=1)
-    costs = pd.concat([internal.T, factor_cost.loc[selected, FACTORS]], axis=1)
-    total_cost = costs.sum(axis=1)
-    if not np.isfinite(costs.to_numpy()).all() or (total_cost <= 0).any():
-        raise ValueError('Missing or nonpositive network costs')
-    omega = costs.div(total_cost, axis=0)
-    omega = omega.reindex(index=[*selected, *FACTORS], fill_value=0)
-    b = demand.reindex(omega.index, fill_value=0)
-    if not np.isfinite(b.to_numpy()).all() or b.sum() <= 0:
-        raise ValueError('Network boundary sales are invalid')
-    b = b / b.sum()
-    if b.min() < -1e-12:
-        raise ValueError('Domestic intermediate sales exceed measured output')
-    system = np.eye(len(omega)) - omega.to_numpy().T
-    weights = pd.Series(np.linalg.solve(system, b), index=omega.index)
-    if not np.allclose(system @ weights, b, atol=1e-12):
-        raise ValueError('Network solve failed its residual check')
-    if not np.isclose(weights[FACTORS].sum(), 1, atol=1e-12) or (weights[FACTORS] <= 0).any():
-        raise ValueError('Network factor weights must be positive and sum to one')
-    return weights
-
-
 observations = []
-for year in range(1961, 2020):
+for year in range(1980 if args.matched else 1961, 2020):
     if year < 1997:
         transactions, output = historical_flows(year)
     elif year < 2013:
@@ -570,9 +509,13 @@ for year in range(1961, 2020):
     if factor_cost.reindex(industries).isna().any().any():
         raise ValueError(f'{year}: missing primary-factor costs')
 
-    annual = pd.DataFrame({'year': year}, index=pd.Index(industries, name='naics'))
+    active_industries = industries
+    if args.matched:
+        transactions, output, factor_cost = aggregate_network(transactions, output, factor_cost, CANADA_GROUPS)
+        active_industries = list(output.index)
+    annual = pd.DataFrame({'year': year}, index=pd.Index(active_industries, name='naics'))
     for suffix, excluded in SCOPES.items():
-        selected = [industry for industry in industries if industry not in excluded]
+        selected = [industry for industry in active_industries if industry not in excluded]
         weights = network_weights(transactions, output, factor_cost, selected)
         if not suffix:
             annual['lambda'] = weights.loc[selected]

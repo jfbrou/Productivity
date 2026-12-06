@@ -118,39 +118,22 @@ Table \ref{tab:tfp_decomposition_no_stagnant} also excludes mining and F.I.R.E. 
 \subsection{A comparison with the United States}
 \label{s:usa}
 
-Table \ref{tab:tfp_decomposition_usa} reproduces the estimates and terminology of \citet{Halperin_Mazlish_2024} for the U.S. over 1947--2016. Their comparison uses a break in 1973 and provides a reference for the size of the within-industry decline.
+I apply the same decomposition to U.S. and Canadian data over the same years. Table \ref{tab:tfp_decomposition_usa} uses the 35 industry groups that can be matched across the two sources. Each country's weights reflect its own industry mix and factor costs. The U.S. comparison in \citet{Halperin_Mazlish_2024} concerns the earlier slowdown around 1973.
 
-The within-industry contribution in their U.S. decomposition fell by 0.75 points per year after 1973. The corresponding Canadian decline around 2000 was 0.65 points. These estimates describe similar changes in measured productivity across different periods. Distinguishing a common change in technology from country-specific changes in industry or firm dynamics requires additional evidence.
+\includetables{tfp_decomposition_us_matched}
 
-\begin{table}[h!]
+Between 1980--2000 and 2000--2019, U.S. TFP growth fell from 0.926\% to 0.684\% per year. The contribution from within industries fell by 0.291 percentage points. Changing GDP shares offset 0.049 points of that decline, yielding an aggregate slowdown of 0.243 points. The U.S. capital and labor adjustments are near zero because industry value added is almost exactly the sum of capital and labor compensation in the source accounts. The remaining differences largely come from multiplying adjacent-year average shares. These adjustments reveal little about how efficiently U.S. firms used capital or labor.
+
+In the same industries, Canadian TFP growth fell from 0.685\% to $-0.057$\%. Of the additional 0.500 points of Canadian slowdown relative to the United States, 0.377 points come from the larger decline within industries. Changes in industry GDP shares widened the difference by another 0.094 points, since they cushioned the U.S. slowdown and deepened Canada's. The remaining 0.030 points reflect differences in factor weighting. The matched Canadian slowdown of 0.743 points differs from the main 39-industry estimate of 0.705 because of the narrower coverage and the regrouping of industries.
+
+\begin{figure}[htbp]
     \centering
-    \begin{threeparttable}
-        \caption{U.S. TFP growth decomposition}
-        \begin{tabular}{lcccc}
-        \hline
-        \hline
-        & & 1947--2016 & Pre-1973 & Post-1973 \\
-        \hline
-        Within-industry TFP growth & & 1.04\% & 1.52\% & 0.77\% \\
-        Baumol effects & & -0.28\% & -0.13\% & -0.37\% \\
-        Capital reallocation & & -0.01\% & -0.04\% & -0.01\% \\
-        Labor reallocation & & -0.00\% & -0.00\% & -0.01\% \\
-        \hline
-        Total & & 0.75\% & 1.35\% & 0.41\% \\
-        \hline
-        \hline
-        \end{tabular}
-        \begin{tablenotes}[flushleft]
-        \footnotesize
-        \item \textit{Note:} This table reproduces the U.S. TFP growth decomposition from \citet{Halperin_Mazlish_2024} using their reported estimates. The sample covers the period 1947--2016, with a break at 1973 to capture the post-oil shock productivity slowdown.
-        \end{tablenotes}
-        \label{tab:tfp_decomposition_usa}
-    \end{threeparttable}
-\end{table}
+    \caption{TFP growth in the matched industries, five-year trailing means}
+    \includegraphics[width=0.88\textwidth]{tfp_growth_us_canada.pdf}
+    \label{fig:tfp_us_canada}
+\end{figure}
 
-Second, the changes in industry shares weigh on TFP growth in both countries. The Baumol term in Canada averages $-0.25$ points per year over 1961--2019, and its deterioration around 2000 is much smaller than the decline in the within-industry contribution. In both decompositions the change in the net capital and labor terms is small over the reported periods.
+The size of the cross-country difference depends on the date used to split the sample (Figure \ref{fig:tfp_us_canada}). With 2004 as the break, the U.S. slowdown is 0.490 points and Canada's is 0.670. The declines within industries are then similar, at 0.648 and 0.616 points, respectively. Faster U.S. growth in the early 2000s counts toward the earlier period in this comparison. The 2000 split therefore locates an important difference in timing as well as in average growth.
 
-It is worth noting that the collapse of the within-industry component in the U.S. has proven robust to scrutiny regarding statistical methodology. A prominent counter-hypothesis posits that official price indices fail to fully capture quality improvements, leading statisticians to misinterpret value derived from higher-quality products as pure price inflation \citep{Bils_Klenow_2001}. If the price deflators used to adjust nominal expenditures are overstated because they miss these quality improvements, real output---and consequently productivity---will be systematically understated.
-
-However, \citet{Byrne_Fernald_Reinsdorf_2017} emphasize that for mismeasurement to account for the productivity slowdown, the extent of mismeasurement would need to have intensified over time. Their evidence points in the opposite direction: the understatement of IT's contribution does not appear to have worsened since the early 2000s and was, if anything, more pronounced in earlier decades. They also note that while the proliferation of ``free'' digital services has undeniably expanded consumer welfare, these benefits primarily accrue to non-market leisure time and are not large enough to explain the slowdown in business sector TFP growth. Taken together, these findings suggest that the North American productivity deceleration reflects a real phenomenon rather than a mere statistical artifact.
+Table \ref{tab:us_checks} reports the robustness checks. Domestic-network factor weights give a U.S. slowdown of 0.248 points, and the gross-output Domar benchmark gives 0.243 points, including a 0.350-point within-industry decline partly offset by changing sales weights. With one set of GDP shares fixed on both sides of 2000, the U.S. within-industry decline ranges from 0.126 points using 2000 shares to 0.227 using 1980 shares. Both exceed half the aggregate slowdown. Excluding oil and gas raises the U.S. slowdown to 0.359 points and lowers Canada's to 0.665. The within-industry decline persists in both samples.
 \par
