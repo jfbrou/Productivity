@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -9,8 +8,12 @@ from datetime import datetime
 from scipy import sparse
 import xlrd
 
-# Initialize the StatsCan API
-sc = StatsCan()
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT_DIR / 'data'
+FIG_DIR = ROOT_DIR / 'figures'
+TAB_DIR = ROOT_DIR / 'tables'
+
+sc = StatsCan(data_folder=DATA_DIR)
 
 # Set the figures' font
 rc('font', **{'family': 'serif', 'serif': ['Palatino']})
@@ -176,7 +179,7 @@ df['omega_l'] = df.groupby('naics')['omega_l'].transform(lambda x: x.rolling(2).
 df = df.drop(columns=['capital_cost_agg', 'labor_cost_agg'])
 
 # Load the data for the lambda's
-df_lambda = pd.read_csv(os.path.join(Path(os.getcwd()).parent, 'Data', 'lambda.csv'))
+df_lambda = pd.read_csv(DATA_DIR / 'lambda.csv')
 
 # Merge the lambda's with the main DataFrame
 df = pd.merge(df, df_lambda, on=['naics', 'year'], how='left')
@@ -398,7 +401,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'baumol.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'baumol.png', transparent=True, dpi=300)
 plt.close()
 
 ########################################################################
@@ -444,7 +447,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'baumol_no_oge.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'baumol_no_oge.png', transparent=True, dpi=300)
 plt.close()
 
 ########################################################################
@@ -488,7 +491,7 @@ ax.text(2019, 0.3, 'Total', fontsize=14, color='white', ha='right', va='bottom')
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'tfp_decomposition.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'tfp_decomposition.png', transparent=True, dpi=300)
 plt.close()
 
 ########################################################################
@@ -524,7 +527,7 @@ labor_2000_2019 = 100 * df_2000_2019['labor'].cumsum().iloc[-1] / (2019 - 2000)
 total_2000_2019 = 100 * df_2000_2019['total'].cumsum().iloc[-1] / (2019 - 2000)
 
 # Write a table with the TFP growth decomposition
-table = open(os.path.join(Path(os.getcwd()).parent, 'Tables', 'tfp_decomposition.tex'), 'w')
+table = open(TAB_DIR / 'tfp_decomposition.tex', 'w')
 lines = [r'\begin{table}[h]',
          r'\centering',
          r'\begin{threeparttable}',
@@ -602,7 +605,7 @@ labor_2000_2019 = 100 * df_2000_2019_no_oge['labor'].cumsum().iloc[-1] / (2019 -
 total_2000_2019 = 100 * df_2000_2019_no_oge['total'].cumsum().iloc[-1] / (2019 - 2000)
 
 # Write a table with the TFP growth decomposition
-table = open(os.path.join(Path(os.getcwd()).parent, 'Tables', 'tfp_decomposition_no_oge.tex'), 'w')
+table = open(TAB_DIR / 'tfp_decomposition_no_oge.tex', 'w')
 lines = [r'\begin{table}[h]',
          r'\centering',
          r'\begin{threeparttable}',
@@ -680,7 +683,7 @@ labor_2000_2019 = 100 * df_2000_2019_no_stagnant['labor'].cumsum().iloc[-1] / (2
 total_2000_2019 = 100 * df_2000_2019_no_stagnant['total'].cumsum().iloc[-1] / (2019 - 2000)
 
 # Write a table with the TFP growth decomposition
-table = open(os.path.join(Path(os.getcwd()).parent, 'Tables', 'tfp_decomposition_no_stagnant.tex'), 'w')
+table = open(TAB_DIR / 'tfp_decomposition_no_stagnant.tex', 'w')
 lines = [r'\begin{table}[h]',
          r'\centering',
          r'\begin{threeparttable}',
@@ -819,7 +822,7 @@ ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
 
 # Save and close the figure
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'tfp_contribution_industry.png'), transparent=True, dpi=300, bbox_inches='tight')
+fig.savefig(FIG_DIR / 'tfp_contribution_industry.png', transparent=True, dpi=300, bbox_inches='tight')
 plt.close()
 
 # Initialize the figure
@@ -851,7 +854,7 @@ ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
 
 # Save and close the figure
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'tfp_growth_industry.png'), transparent=True, dpi=300, bbox_inches='tight')
+fig.savefig(FIG_DIR / 'tfp_growth_industry.png', transparent=True, dpi=300, bbox_inches='tight')
 plt.close()
 
 # Initialize the figure
@@ -883,7 +886,7 @@ ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
 
 # Save and close the figure
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'va_growth_industry.png'), transparent=True, dpi=300, bbox_inches='tight')
+fig.savefig(FIG_DIR / 'va_growth_industry.png', transparent=True, dpi=300, bbox_inches='tight')
 plt.close()
 
 # Calculate the growth rates of TFP for the early and late periods
@@ -928,7 +931,7 @@ ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.
 ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right', va='bottom', transform=ax.transAxes)
 
 # Save and close the figure
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'tfp_growth_change_industry.png'), transparent=True, dpi=300, bbox_inches='tight')
+fig.savefig(FIG_DIR / 'tfp_growth_change_industry.png', transparent=True, dpi=300, bbox_inches='tight')
 plt.close()
 
 ########################################################################
@@ -1013,7 +1016,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'va_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'va_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1080,7 +1083,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'real_va_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'real_va_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1147,7 +1150,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'price_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'price_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1214,7 +1217,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'wage_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'wage_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1281,7 +1284,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'capital_price_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'capital_price_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1323,7 +1326,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'capital_share_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'capital_share_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1365,7 +1368,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'labor_share_tfp_growth.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'labor_share_tfp_growth.png', transparent=True, dpi=300)
 plt.close()
 
 ########################################################################
@@ -1436,7 +1439,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'va_tfp_growth_period.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'va_tfp_growth_period.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1489,7 +1492,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'real_va_tfp_growth_period.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'real_va_tfp_growth_period.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1542,7 +1545,7 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'price_tfp_growth_period.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'price_tfp_growth_period.png', transparent=True, dpi=300)
 plt.close()
 
 # Initialize the figure
@@ -1595,5 +1598,5 @@ ax.text(1, 1.01, 'Source: Statistics Canada', fontsize=10, color='k', ha='right'
 
 # Save and close the figure
 fig.tight_layout()
-fig.savefig(os.path.join(Path(os.getcwd()).parent, 'Figures', 'wage_tfp_growth_period.png'), transparent=True, dpi=300)
+fig.savefig(FIG_DIR / 'wage_tfp_growth_period.png', transparent=True, dpi=300)
 plt.close()

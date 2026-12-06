@@ -1,0 +1,152 @@
+\section{Empirical results}
+\label{s:empirical results}
+
+The findings are presented in three steps. First, I examine raw correlations in the data to test for ``symptoms'' of Baumol's cost disease in Canada. Second, I present the main decomposition of aggregate TFP growth to isolate the relative contributions of within-industry TFP growth, structural change, and factor reallocation. Third, I analyze the contributions of different industries, with a specific focus on the outsized role of the resource and F.I.R.E. sectors.
+
+\subsection{The symptoms of a cost disease}
+
+I first assess whether the Canadian economy displays the classic symptoms of unbalanced growth identified by \citet{Baumol_1967}. Baumol's hypothesis rests on a particular transmission mechanism: in industries with rapid productivity growth, efficiency improvements push relative prices downward and wages upward. Stagnant industries, drawing on the same labor pool, must match these wage increases despite lacking corresponding productivity gains. To preserve profit margins under rising labor costs, firms in these sectors are compelled to raise prices. If consumer demand for their services is price inelastic, households continue to purchase them even as costs climb. As a result, these stagnant, high-cost sectors absorb an increasingly large share of nominal GDP.
+
+\begin{figure}[h!]
+    \centering
+    \caption{Prices, wages, and TFP growth}
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \caption{Prices}
+        \includegraphics[width=\textwidth]{price_tfp_growth.png}
+        \label{fig:price_tfp_growth}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \caption{Wages}
+        \includegraphics[width=\textwidth]{wage_tfp_growth.png}
+        \label{fig:wage_tfp_growth}
+    \end{subfigure}
+    \label{fig:price_wage_tfp_growth}
+\end{figure}
+
+Figure \ref{fig:price_wage_tfp_growth} offers strong evidence for the first half of this mechanism. Indeed, Panel \ref{fig:price_tfp_growth} documents a pronounced negative relationship between relative price growth and TFP growth across Canadian industries: sectors with rapid productivity gains (e.g., ``computer and electronic product manufacturing'' or ``wood product manufacturing'') have experienced substantial price declines, while more stagnant sectors (e.g., ``arts, entertainment, and recreation'', ``F.I.R.E'', or ``oil and gas extraction'') have undergone marked price inflation. The presence of the arts, entertainment, and recreation sector is particularly noteworthy, as its labor-intensive production processes famously provided the original motivation for Baumol's cost disease. By contrast, Panel \ref{fig:wage_tfp_growth} shows no systematic association between wage growth and productivity growth, in line with Baumol's hypothesis.
+
+Figure \ref{fig:gdp_tfp_growth} corroborates the second part of the mechanism: that ``stagnant'' sectors are indeed capturing a larger share of the market. Panel \ref{fig:va_tfp_growth} shows a pronounced negative relationship between TFP growth and nominal GDP growth. As technologically progressive manufacturing industries contract in relative value because of declining prices, spending shifts toward low-productivity resource and service sectors. Panel \ref{fig:real_va_tfp_growth} reveals a far weaker correlation between real GDP growth and TFP growth, indicating that demand for stagnant sectors is indeed relatively inelastic. Taken together, these patterns suggest that the Canadian economy exhibits the key symptoms of Baumol's cost disease.
+
+\begin{figure}[h!]
+    \centering
+    \caption{GDP and TFP growth}
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \caption{Nominal GDP}
+        \includegraphics[width=\textwidth]{va_tfp_growth.png}
+        \label{fig:va_tfp_growth}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}[b]{0.48\textwidth}
+        \centering
+        \caption{Real GDP}
+        \includegraphics[width=\textwidth]{real_va_tfp_growth.png}
+        \label{fig:real_va_tfp_growth}
+    \end{subfigure}
+    \label{fig:gdp_tfp_growth}
+\end{figure}
+
+In Appendix \ref{a:appendix}, I show that these patterns are remarkably stable over time. Replicating Figures \ref{fig:price_wage_tfp_growth} and \ref{fig:gdp_tfp_growth} for the periods 1961--1980, 1980--2000, and 2000--2019 reveals that the same relationships persist across all three intervals. This robustness suggests that the forces underlying Baumol's cost disease are not episodic but structural: for decades, sectors with slow productivity growth have consistently seen their prices rise and their market shares expand. I also show that input (labor and capital) cost shares are not systematically related to TFP growth.
+
+\subsection{The productivity growth diagnosis}
+
+To quantify these forces, Table \ref{tab:tfp_decomposition} decomposes aggregate TFP growth into its three constitutive parts: within-industry productivity growth, structural change (\textit{Baumol effects}), and factor (capital and labor) reallocation. The table reports this decomposition for the full sample (1961--2019) as well as for three sub-intervals: 1961--1980, 1980--2000, and 2000--2019.\footnote{In each subperiod, value-added shares are fixed at the initial year of the interval. Consequently, the Baumol term reflects incremental structural change within the period and is mechanically smaller than the cumulative Baumol effect measured over the full sample.}
+
+\includetables{tfp_decomposition}
+
+Across the entire sample, aggregate TFP growth averages 0.5\% per year and is overwhelmingly propelled by within-industry productivity gains (0.78 percentage points). The Baumol component contributes –0.27 percentage points, indicating that the economy's gradual shift toward slow-productivity-growth sectors exerts a sizable drag on aggregate TFP growth. Factor reallocation plays only a minor role: capital and labor reallocations contribute –0.11 and 0.10 percentage points, respectively, largely offsetting one another. Figure \ref{fig:tfp_decomposition} visually summarizes these results.
+
+\begin{figure}[h!]
+    \centering
+    \caption{TFP growth decomposition}
+    \includegraphics[width=0.8\textwidth]{tfp_decomposition.png}
+    \label{fig:tfp_decomposition}
+\end{figure}
+
+However, the full-sample decomposition masks a striking shift over time. In the early period (1961--1980), aggregate TFP growth averages nearly 1\% per year, but by 2000--2019 it falls to –0.1\% per year. The decomposition highlights three central insights behind this TFP growth collapse.
+
+\paragraph{The collapse occurs within industries.} The first row of Table \ref{tab:tfp_decomposition} shows that the slowdown is clearly a within-industry phenomenon. From 1961 to 1980, this term contributed 1.11\% to annual TFP growth; by 1980--2000, its contribution had slowed to 0.76\%, and after 2000 it fell sharply to just 0.12\%, explaining most of the decline. These patterns indicate that the core issue is not a structural reallocation toward low-TFP-growth sectors but a widespread loss of momentum in productivity improvements within industries.
+
+\begin{figure}[h!]
+    \centering
+    \caption{TFP growth and the Baumol effect}
+    \includegraphics[width=0.8\textwidth]{baumol.png}
+    \label{fig:baumol}
+\end{figure}
+
+\paragraph{The Baumol effect is a steady headwind.} The Baumol term is persistently negative, confirming that economic activity continues to shift toward slower-growing sectors. Its magnitude, however, evolves only modestly---from –0.08\% in 1961--1980 to –0.16\% in 1980--2000 and –0.20\% in 2000--2019. Although this structural drag aggravates the slowdown, it is not its principal driver. Figure \ref{fig:baumol} illustrates the cumulative impact of this drag: absent this adverse reallocation, aggregate TFP would be roughly 12\% higher by 2019.
+
+\paragraph{Factor reallocation plays a minor role.} The contributions from capital and labor reallocation are small and largely offset each other, indicating that the slowdown cannot be blamed on barriers that would impede resources from flowing toward high-productivity sectors. This is noteworthy in light of growing concerns that market power has been increasing in Canada, potentially distorting competitive pressures and resource allocation \citep{CBC_2023}. The decomposition suggests that, despite these concerns, factor misallocation is not the primary force behind the aggregate TFP growth decline.
+
+\subsection{The industrial anatomy of the slowdown}
+
+Although the aggregate decomposition indicates that the Baumol effect is not the primary driver of Canada's productivity slowdown, examining the individual contributions of different industries remains informative. The framework developed in Section \ref{s:theoretical framework} allows aggregate TFP growth to be decomposed additively into industry-specific contributions. Figure \ref{fig:tfp_contribution_industry} presents this decomposition over the full sample period. The results reveal pronounced heterogeneity across industries: retail trade and several manufacturing industries make positive contributions to aggregate TFP growth, whereas oil and gas extraction, F.I.R.E., and mining display substantial negative contributions.
+
+\begin{figure}[h!]
+    \centering
+    \caption{Industrial contributions to TFP growth (1961--2019)}
+    \includegraphics[width=0.9\textwidth]{tfp_contribution_industry.png}
+    \label{fig:tfp_contribution_industry}
+\end{figure}
+
+The sources of these negative contributions become clearer when comparing industry-level TFP growth (Figure \ref{fig:tfp_growth_industry}) with nominal GDP growth (Figure \ref{fig:va_growth_industry}) in Appendix \ref{a:appendix}. The sectors with the largest negative contributions---especially oil and gas extraction---are those experiencing the deepest TFP contractions over the entire sample. Yet these same industries have expanded markedly in nominal terms. This decoupling, in which a sector becomes less efficient while claiming a larger share of the economy, is the defining signature of Baumol's cost disease.
+
+While Figure \ref{fig:tfp_contribution_industry} highlights which industries ultimately pulled aggregate TFP growth up or down over the entire sample (1961--2019), it does not directly indicate where the slowdown itself originated. To isolate the sources of the deceleration, Figure \ref{fig:tfp_growth_change_industry} instead focuses on changes in industry-level TFP growth rates over time, plotting for each industry the difference in average annual TFP growth between 1961--1980 and 2000--2019.
+
+\begin{figure}[h!]
+    \centering
+    \caption{Industry-level TFP growth changes (1961--1980 vs. 2000--2019)}
+    \includegraphics[width=0.9\textwidth]{tfp_growth_change_industry.png}
+    \label{fig:tfp_growth_change_industry}
+\end{figure}
+
+The resulting pattern reveals that the slowdown is broad-based rather than driven by a few industries. The distribution is sharply skewed to the left: only a handful of industries experience faster productivity growth in the post-2000 period, while the vast majority exhibit a deceleration, often substantial. This pattern is particularly pronounced in manufacturing, where many industries shift from positive TFP growth before 1980 to near-zero or negative growth after 2000.
+
+\paragraph{Resource and F.I.R.E. sectors.} Given the outsized contribution of the resource sector shown in Figure \ref{fig:tfp_contribution_industry}, a natural question is whether Canada's productivity slowdown is primarily a resource-sector phenomenon. To investigate this, Table \ref{tab:tfp_decomposition_no_oge} replicates the aggregate decomposition after excluding oil and gas extraction. The results indicate that the resource sector does amplify the slowdown: removing it raises post-2000 aggregate TFP growth from –0.09\% to a modestly positive 0.11\%. Nevertheless, the broader pattern remains largely intact. Even without oil and gas, within-industry productivity growth declines sharply, falling from 0.82\% to just 0.21\%.
+
+\includetables{tfp_decomposition_no_oge}
+
+Table \ref{tab:tfp_decomposition_no_stagnant} in Appendix \ref{a:appendix} extends this exercise by further excluding the mining and F.I.R.E. sectors---two industries that, like oil and gas, have displayed a combination of weak productivity growth but strong nominal GDP growth. In particular, the F.I.R.E. sector's growing economic importance is closely tied to Canada's elevated housing prices, which have become a central part of the country's broader productivity debate. Yet even after removing these additional stagnant sectors, the collapse in within-industry productivity growth remains strikingly persistent. This finding underscores that while sector-specific headwinds are part of the story, they sit atop a deeper, economy-wide slowdown in within-industry efficiency growth.
+
+\subsection{A comparison with the United States}
+\label{s:usa}
+
+To place the Canadian experience in perspective, I compare my results with those for the United States. \citet{Halperin_Mazlish_2024} apply the same decomposition to U.S. data over the 1947--2016 period to analyze the post-1973 productivity slowdown, which is presented in Table \ref{tab:tfp_decomposition_usa}. The parallels between the two economies are striking.
+
+First, the dominant source of stagnation is the same on both sides of the border. \citet{Halperin_Mazlish_2024} show that the U.S. productivity slowdown is driven overwhelmingly by a collapse in the within-industry component; they estimate that this contribution fell by roughly 0.75 percentage points after 1973. This mirrors my results for Canada and suggests that the slowdown is not an idiosyncratic national phenomenon but part of a broader global deceleration in technological progress---a pattern consistent with the view that ``ideas are getting harder to find'' \citep{Bloom_Jones_VanReenen_Webb_2020}.
+
+\begin{table}[h!]
+    \centering
+    \begin{threeparttable}
+        \caption{U.S. TFP growth decomposition}
+        \begin{tabular}{lcccc}
+        \hline
+        \hline
+        & & 1947--2016 & Pre-1973 & Post-1973 \\
+        \hline
+        Within-industry TFP growth & & 1.04\% & 1.52\% & 0.77\% \\
+        Baumol effects & & -0.28\% & -0.13\% & -0.37\% \\
+        Capital reallocation & & -0.01\% & -0.04\% & -0.01\% \\
+        Labor reallocation & & -0.00\% & -0.00\% & -0.01\% \\
+        \hline
+        Total & & 0.75\% & 1.35\% & 0.41\% \\
+        \hline
+        \hline
+        \end{tabular}
+        \begin{tablenotes}[flushleft]
+        \footnotesize
+        \item \textit{Note:} This table reproduces the U.S. TFP growth decomposition from \citet{Halperin_Mazlish_2024} using their reported estimates. The sample covers the period 1947--2016, with a break at 1973 to capture the post-oil shock productivity slowdown.
+        \end{tablenotes}
+        \label{tab:tfp_decomposition_usa}
+    \end{threeparttable}
+\end{table}
+
+Second, both countries experience a persistent yet secondary drag from structural change. \citet{Halperin_Mazlish_2024} estimate that Baumol's cost disease accounts for around one-quarter of the U.S. slowdown, subtracting about 25 basis points annually. The Canadian decomposition yields a remarkably similar pattern: the Baumol term reduces growth by about 0.27 percentage points per year over the full sample. In each case, the shift toward stagnant service sectors acts as a steady headwind, not the principal driver of the post-2000 decline. Finally, the evidence on factor reallocation is broadly comparable, suggesting that static misallocation is unlikely to be the primary force behind North America's productivity slump.
+
+It is worth noting that the collapse of the within-industry component in the U.S. has proven robust to scrutiny regarding statistical methodology. A prominent counter-hypothesis posits that official price indices fail to fully capture quality improvements, leading statisticians to misinterpret value derived from higher-quality products as pure price inflation \citep{Bils_Klenow_2001}. If the price deflators used to adjust nominal expenditures are overstated because they miss these quality improvements, real output---and consequently productivity---will be systematically understated.
+
+However, \citet{Byrne_Fernald_Reinsdorf_2017} emphasize that for mismeasurement to account for the productivity slowdown, the extent of mismeasurement would need to have intensified over time. Their evidence points in the opposite direction: the understatement of IT's contribution does not appear to have worsened since the early 2000s and was, if anything, more pronounced in earlier decades. They also note that while the proliferation of ``free'' digital services has undeniably expanded consumer welfare, these benefits primarily accrue to non-market leisure time and are not large enough to explain the slowdown in business sector TFP growth. Taken together, these findings suggest that the North American productivity deceleration reflects a real phenomenon rather than a mere statistical artifact.
+\par

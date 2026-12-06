@@ -1,15 +1,10 @@
 # Import libraries
-import os
-import dotenv
+from pathlib import Path
 import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta
 
-# Load environment variables from .env file
-dotenv.load_dotenv()
-
-# Define the path to the project's directory
-path = os.getenv('path')
+DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
 
 # For reproducibility
 np.random.seed(42)
@@ -234,4 +229,4 @@ df = pd.DataFrame(rows)
 print(df.head())
 
 # Optionally, save the dataset to CSV
-df.to_csv(os.path.join(path, 'Data/synthetic.csv'), index=False)
+df.to_csv(DATA_DIR / 'synthetic.csv', index=False)

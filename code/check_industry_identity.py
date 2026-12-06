@@ -9,11 +9,14 @@ where alpha_bar_i is the Tornqvist average of
 Uses the same data source and industry filtering as note.py.
 """
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from stats_can import StatsCan
 
-sc = StatsCan()
+DATA_DIR = Path(__file__).resolve().parents[1] / 'data'
+sc = StatsCan(data_folder=DATA_DIR)
 
 # ─────────────────────────────────────────────────────────────────────
 # Industry filtering (copied from note.py)

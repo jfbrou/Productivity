@@ -1,0 +1,70 @@
+\section{Theoretical framework}
+\label{s:theoretical framework}
+
+To decompose the sources of Canadian productivity growth, I adopt the framework of \citet{Baqaee_Farhi_2019}, which generalizes \citet{Hulten_1978}'s theorem for inefficient economies. This section outlines the key equations underlying the decomposition of aggregate TFP growth.
+
+\paragraph{Input-output definitions.} Consider an economy with $N$ industries indexed by $i \in \{1, \ldots, N\}$ and two factors of production: capital and labor. Let $\mathbf{b}_t$ be the $(N + 2) \times 1$ vector whose $i$-th element is equal to the share of industry $i$ in aggregate nominal value-added:
+\begin{equation*}
+    b_{it} \equiv \frac{P_{it} Y_{it}}{\sum_{j=1}^N P_{jt} Y_{jt}}, \quad \forall i \in \{1, \ldots, N\}.
+\end{equation*}
+The first $N$ elements of $\mathbf{b}_t$ correspond to industries, while the last two correspond to capital and labor. Since factors do not enter in final demand, the last two elements of $\mathbf{b}_t$ are equal to zero. Let us further define the cost-based input-output matrix $\bm{\Omega}_t$ of dimension $(N + 2) \times (N + 2)$ whose $(i, j)$-th element is equal to industry $i$'s expenditures on inputs from $j$ as a share of its total expenditures:
+\begin{equation*}
+    \Omega_{ijt} \equiv \frac{P_{jt} X_{ijt}}{\sum_{k=1}^N P_{kt} X_{ikt}}.
+\end{equation*}
+The first $N$ rows of $\bm{\Omega}_t$ correspond to industries, while the last two correspond to capital and labor. Since capital and labor require no intermediate inputs, the last two rows of $\bm{\Omega}_t$ are filled with zeros. The Leontief inverse of the cost-based input-output matrix is defined as:
+\begin{equation*}
+    \bm{\Psi}_t \equiv (\mathbf{I} - \bm{\Omega}_t)^{-1}.
+\end{equation*}
+Finally, the cost-based Domar weights are defined as:
+\begin{equation*}
+    \bm{\lambda}_t^{\prime} \equiv \mathbf{b}_t^{\prime} \bm{\Psi}_t.
+\end{equation*}
+For expositional convenience, we denote by $\lambda_t^K$ and $\lambda_t^L$ the last two elements of $\bm{\lambda}_t^{\prime}$, which measure their importance in final demand, indirectly through the production network of the economy.
+
+\paragraph{Total-factor productivity.} As shown by \citet{Baqaee_Farhi_2019}, aggregate TFP growth in inefficient economies can be calculated as:
+\begin{equation*}
+    \mathrm{d}\ln(A_t) = \mathrm{d}\ln(Y_t) - \lambda_t^K \mathrm{d}\ln(K_t) - \lambda_t^L \mathrm{d}\ln(L_t)
+\end{equation*}
+where $A_t$ is aggregate TFP, $Y_t$ is aggregate real value-added, $K_t$ is aggregate capital, and $L_t$ is aggregate labor. The growth rate of aggregate real value-added is given by:
+\begin{equation*}
+    \mathrm{d}\ln(Y_t) \equiv \sum_{i=1}^N b_{it} \mathrm{d}\ln(Y_{it}).
+\end{equation*}
+Here, the growth rate of real value-added in industry $i$ is given by:
+\begin{equation*}
+    \mathrm{d}\ln(Y_{it}) = \mathrm{d}\ln(A_{it}) + \alpha_{it}^K \mathrm{d}\ln(K_{it}) + \alpha_{it}^L \mathrm{d}\ln(L_{it})
+\end{equation*}
+where $A_{it}$ is industry $i$'s TFP, $K_{it}$ its capital input, $L_{it}$ its labor input, and $\alpha_{it}^K$ and $\alpha_{it}^L$ are the elasticities of its output with respect to capital and labor, respectively. Here, we make the standard assumption of constant returns to scale at the industry level such that $\alpha_{it}^K + \alpha_{it}^L = 1$. Under the additional assumption that the representative firm in industry $i$ minimizes its costs and is a price-taker in input markets, the elasticity of output with respect to the capital input is given by:
+\begin{equation*}
+    \alpha_{it}^K = \frac{r_{it} K_{it}}{r_{it} K_{it} + w_{it} L_{it}}.
+\end{equation*}
+The growth rate of aggregate capital is given by:
+\begin{equation*}
+    \mathrm{d}\ln(K_t) \equiv \sum_{i=1}^N \omega_{it}^K \mathrm{d}\ln(K_{it}) \quad \text{where} \quad \omega_{it}^K \equiv \frac{r_{it} K_{it}}{\sum_{j=1}^N r_{jt} K_{jt}}
+\end{equation*}
+and the growth rate of aggregate labor is given by:
+\begin{equation*}
+    \mathrm{d}\ln(L_t) \equiv \sum_{i=1}^N \omega_{it}^L \mathrm{d}\ln(L_{it}) \quad \text{where} \quad \omega_{it}^L \equiv \frac{w_{it} L_{it}}{\sum_{j=1}^N w_{jt} L_{jt}}
+\end{equation*}
+and where $r_{it}$ and $w_{it}$ are the rental rate of capital and the wage rate in industry $i$ at time $t$, respectively.
+
+\paragraph{Productivity growth accounting.} Combining the above equations, we can express aggregate TFP growth as:
+\begin{align*}
+    \mathrm{d}\ln(A_t) &= \sum_{i=1}^N b_{it} \mathrm{d}\ln(A_{it}) \\
+    &+ \sum_{i=1}^N (b_{it} \alpha_{it}^K - \omega_{it}^K \lambda_t^K) \mathrm{d}\ln(K_{it}) \\
+    &+ \sum_{i=1}^N (b_{it} \alpha_{it}^L - \omega_{it}^L \lambda_t^L) \mathrm{d}\ln(L_{it}).
+\end{align*}
+Adding and subtracting the term $\sum_{i=1}^N b_{it_0} \mathrm{d}\ln(A_{it})$ and summing from time $t_0$ to $t_1$, we can further decompose the cumulative aggregate TFP growth between these two dates into the following components:
+\begin{alignat}{2}
+    \sum_{t=t_0}^{t_1} \mathrm{d}\ln(A_t) &= \sum_{t=t_0}^{t_1} \sum_{i=1}^N b_{it_0} \mathrm{d}\ln(A_{it}) &&\quad \text{\textcolor{HEC}{Within-industry TFP growth}} \label{eq:productivity} \\
+    &+ \sum_{t=t_0}^{t_1} \sum_{i=1}^N (b_{it} - b_{it_0}) \mathrm{d}\ln(A_{it}) &&\quad \text{\textcolor{HEC}{Baumol effects}} \label{eq:baumol} \\
+    &+ \sum_{t=t_0}^{t_1} \sum_{i=1}^N (b_{it} \alpha_{it}^K - \omega_{it}^K \lambda_t^K) \mathrm{d}\ln(K_{it}) &&\quad \text{\textcolor{HEC}{Capital reallocation}} \label{eq:capital} \\
+    &+ \sum_{t=t_0}^{t_1} \sum_{i=1}^N (b_{it} \alpha_{it}^L - \omega_{it}^L \lambda_t^L) \mathrm{d}\ln(L_{it}) &&\quad \text{\textcolor{HEC}{Labor reallocation}} \label{eq:labor}
+\end{alignat}
+The interpretation of these four terms is as follows.
+
+\paragraph{1. Within-industry TFP growth.} Term \eqref{eq:productivity} weighs industry-level TFP growth by each industry's initial share of value-added. That is, if we freeze each industry's share of nominal value-added, we capture the contribution of within-industry productivity improvements alone---how much aggregate TFP has grown purely because each industry became more productive over time.
+
+\paragraph{2. Baumol effects.} Term \eqref{eq:baumol} instead weighs industry-level TFP growth by the change in each industry's share of value-added between dates $t_0$ and $t_1$. Therefore, it measures how the changing industrial composition of the economy contributes to aggregate TFP growth. This term is negative when industries with low productivity growth become more important in the economy, or vice-versa.
+
+\paragraph{3. Factor reallocation.} Terms \eqref{eq:capital} and \eqref{eq:labor} capture the contribution of reallocating factors across sectors. It weighs changes in industry-level capital and labor inputs by the difference between two terms. The first term is the product of the industry's share of total value-added and the elasticity of its output with respect to inputs. The second term is the product of the industry's share of total factor expenditures and the elasticity of aggregate output with respect to inputs. Intuitively, moving inputs into industries where they are more productive than the economy-wide average ($\alpha_{it}^K > \lambda_t^K$ or $\alpha_{it}^L > \lambda_t^L$) and where the receiving industries are more important in output than costs ($b_{it} > \omega_{it}^K$ or $b_{it} > \omega_{it}^L$) (i.e., high markup industries) raises aggregate productivity growth.
+\par

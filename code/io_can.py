@@ -1,12 +1,13 @@
-import os
 from pathlib import Path
 import numpy as np
 import pandas as pd
 from stats_can import StatsCan
 from scipy import sparse
 
-# Initialize the StatsCan API
-sc = StatsCan()
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT_DIR / 'data'
+
+sc = StatsCan(data_folder=DATA_DIR)
 
 # Define a dictionary to map industry names to their corresponding NAICS codes
 industry_to_naics = {
@@ -433,7 +434,8 @@ df_10_12 = pd.DataFrame()
 # Iterate over the years 2010 to 2012
 for year in range(2010, 2012 + 1):
     # Load the data
-    df = pd.read_excel(os.path.join(Path(os.getcwd()).parent, 'Data', 'IOTs national symmetric domestic and imports L97 ' + str(year) + '.xlsx'), sheet_name="Domestic", header=None)
+    workbook = DATA_DIR / f'IOTs national symmetric domestic and imports L97 {year}.xlsx'
+    df = pd.read_excel(workbook, sheet_name="Domestic", header=None)
 
     # Drop useless rows and columns
     df = df.iloc[10:, :].drop(index=11).reset_index(drop=True)
@@ -518,7 +520,7 @@ df_10_12 = df_10_12.sort_values(by=['year', 'use_naics_agg', 'supply_naics_agg']
 ########################################################################
 
 # Load the data
-df = pd.read_excel(os.path.join(Path(os.getcwd()).parent, 'Data', 'IOTs national symmetric domestic and imports L61 2009.xls'), sheet_name="Domestic", header=None)
+df = pd.read_excel(DATA_DIR / 'IOTs national symmetric domestic and imports L61 2009.xls', sheet_name="Domestic", header=None)
 
 # Drop useless rows and columns
 df = df.iloc[10:, :].drop(index=11).reset_index(drop=True)
@@ -602,7 +604,8 @@ df_97_08 = pd.DataFrame()
 # Iterate over the years 1997 to 2008
 for year in range(1997, 2008 + 1):
     # Load the data
-    df = pd.read_excel(os.path.join(Path(os.getcwd()).parent, 'Data', 'IOTs national symmetric domestic and imports L-Public ' + str(year) + '.xls'), sheet_name="Domestic", header=None)
+    workbook = DATA_DIR / f'IOTs national symmetric domestic and imports L-Public {year}.xls'
+    df = pd.read_excel(workbook, sheet_name="Domestic", header=None)
 
     # Drop useless rows and columns
     df = df.iloc[13:107, :].drop(index=14).reset_index(drop=True)
@@ -862,4 +865,4 @@ df_lambda['lambda_k'] = df_lambda.groupby('naics')['lambda_k'].transform(lambda 
 df_lambda['lambda_l'] = df_lambda.groupby('naics')['lambda_l'].transform(lambda x: x.rolling(2).mean())
 
 # Save the data frame to a CSV file
-df_lambda.to_csv(os.path.join(Path(os.getcwd()).parent, 'Data', 'lambda.csv'), index=False)
+df_lambda.to_csv(DATA_DIR / 'lambda.csv', index=False)

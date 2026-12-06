@@ -1,5 +1,7 @@
 # Review of `note.pdf` and Its Generating Code
 
+> Historical review. File paths and line numbers refer to the layout before the research-template reorganization.
+
 This note reviews the current state of `Latex/note.pdf`, `Latex/note.tex`, and the code that generates its figures and tables, mainly `Programs/note.py`.
 
 The main conclusion is:
