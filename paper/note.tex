@@ -192,7 +192,7 @@
 
 Entre 1980--2000 et 2000--2019, la croissance annualisée de la valeur ajoutée réelle par heure passe de \LPGrowthMid\,\% à \LPGrowthLate\,\%, soit un ralentissement de \LPSlowdownMidLate{} point de pourcentage par année. Si le rythme antérieur avait persisté après 2000, le niveau de productivité du travail calculé pour les industries du secteur des entreprises aurait été environ \CounterfactualProductivityGapLate\,\% plus élevé en 2019.
 
-La décomposition mesure les contributions de la PTF intra-sectorielle, des changements de parts sectorielles, du capital par heure et de la composition du travail. Un terme de rapprochement rend compte de l'écart entre la croissance de la valeur ajoutée observée et celle que donnent les contributions calculées à partir des indices sectoriels.
+La décomposition mesure les contributions de la PTF intra-sectorielle, des changements de parts sectorielles, du capital par heure et de la composition du travail. Le capital et le travail sont pondérés par leurs parts respectives dans le coût total de ces deux facteurs pour les 39 industries. L'écart d'agrégation tient principalement au fait que le poids d'une industrie dans le PIB peut différer de son poids dans le coût des facteurs.
 
 Le recul de la croissance de la PTF à l'intérieur des secteurs explique l'essentiel du ralentissement. L'apport du capital par heure et celui de la composition du travail diminuent également.
 
@@ -204,7 +204,7 @@ Le tableau~\ref{tab:note_decomposition} présente la décomposition calculée à
 
 \includetables{note_decomposition}
 
-La baisse de la contribution de la PTF intra-sectorielle représente \WithinSlowdownMidLate{} des \LPSlowdownMidLate{} points de ralentissement annuel. Le recul de la contribution du capital par heure est plus marqué que la variation de l'effet de réallocation entre industries. La contribution du capital par unité de services de travail diminue également (tableau~\ref{tab:note_decomposition_kl} en appendice).
+La baisse de la contribution de la PTF intra-sectorielle représente \WithinSlowdownMidLate{} des \LPSlowdownMidLate{} points de ralentissement annuel. Le recul de la contribution du capital par heure est plus marqué que la variation de l'effet des changements de parts sectorielles. La contribution du capital par unité de services de travail diminue également (tableau~\ref{tab:note_decomposition_kl} en appendice).
 
 La figure~\ref{fig:labor_productivity} montre la contribution de chaque terme à la variation de la croissance entre les deux périodes.
 
@@ -220,14 +220,14 @@ La figure~\ref{fig:labor_productivity} montre la contribution de chaque terme à
 \Needspace{5\baselineskip}
 \section{Où le ralentissement se concentre-t-il ?}
 
-Le diagnostic agrégé du tableau~\ref{tab:note_decomposition} montre que la rupture après 2000 provient d'abord d'un ralentissement de la croissance de la PTF intra-sectorielle. La question suivante est donc de savoir quels grands secteurs ont le plus pesé dans cette détérioration. La figure~\ref{fig:tfp_slowdown} montre la variation de la contribution annualisée de 16 grands secteurs d'activités à la croissance agrégée de la productivité totale des facteurs entre 1980--2000 et 2000--2019.
+Le diagnostic agrégé du tableau~\ref{tab:note_decomposition} montre que la rupture après 2000 provient d'abord d'un ralentissement de la croissance de la PTF intra-sectorielle. La question suivante est donc de savoir quels grands secteurs ont le plus pesé dans cette détérioration. La figure~\ref{fig:tfp_slowdown} regroupe les industries en 16 grands secteurs et compare, avant et après 2000, leur contribution à la PTF pondérée par les parts courantes de valeur ajoutée.
 
 Le résultat principal est net. Le ralentissement se concentre d'abord dans le secteur manufacturier (fabrication), de loin le principal foyer du décrochage. Les mines, le pétrole et le gaz arrivent ensuite, puis plus loin derrière le commerce de gros, le transport et entreposage, ainsi que l'agriculture, la foresterie, la pêche et la chasse. Autrement dit, les secteurs qui pèsent le plus dans la rupture récente ne sont pas seulement quelques cas extrêmes isolés\,: ce sont de grands blocs de l'économie canadienne. À l'inverse, la finance, l'assurance et l'immobilier ont une contribution nettement plus élevée après 2000, ce qui les place à l'autre extrême du spectre.
 
 \begin{figure}[h!]
     \centering
     \includegraphics[width=\textwidth]{note_tfp_slowdown.png}
-    \caption{Variation de la contribution annualisée des 16 grands secteurs à la croissance agrégée de la productivité totale des facteurs entre 1980--2000 et 2000--2019 (points de pourcentage).}
+    \caption{Variation de la contribution des secteurs à la croissance de la PTF entre 1980--2000 et 2000--2019, en points de pourcentage par année. Les contributions additionnent la PTF intra-sectorielle et l'effet des changements de parts sectorielles.}
     \label{fig:tfp_slowdown}
 \end{figure}
 
@@ -245,7 +245,7 @@ En 2019, la productivité du travail au Canada atteint \CanadaLPRelativeUS\,\% d
 
 \section{Conclusion}
 
-Entre 1980--2000 et 2000--2019, la croissance de la valeur ajoutée réelle par heure ralentit de \LPSlowdownMidLate{} point de pourcentage par année. La plus grande part du recul se trouve dans la PTF intra-sectorielle. Le capital par heure et la composition du travail y contribuent aussi. Le rôle des changements de parts entre industries demeure modeste.
+Entre 1980--2000 et 2000--2019, la croissance de la valeur ajoutée réelle par heure ralentit de \LPSlowdownMidLate{} point de pourcentage par année. La plus grande part du recul se trouve dans la PTF intra-sectorielle. Le capital par heure et la composition du travail y contribuent aussi. Les changements de parts entre industries expliquent \ReallocationWorseningMidLate{} point. À l'intérieur d'une industrie, les transferts de parts de marché entre entreprises, les entrées et les sorties peuvent tous modifier la PTF mesurée.
 
 % ====================================================================
 
@@ -272,12 +272,16 @@ Soit $\overline{\alpha}_t$ la moyenne sur deux ans de la part du capital dans la
 \begin{equation*}
    R_t = \mathrm{d}\ln(Y_t) - W_t - B_t - \overline{\alpha}_t \mathrm{d}\ln(K_t) - (1 - \overline{\alpha}_t) \mathrm{d}\ln(L_t).
 \end{equation*}
+L'écart $R_t$ réunit les ajustements de pondération du capital et du travail et les faibles écarts liés à la précision des indices publiés. Par exemple, une industrie peut représenter une plus grande part du PIB que du coût total des facteurs. Dans ce cas, sa croissance pèse davantage quand on agrège par les parts de valeur ajoutée. Cet écart ne permet pas de chiffrer le gain que procurerait un déplacement de capital ou de main-d'œuvre entre industries.
+
 La croissance de la valeur ajoutée réelle par heure se décompose alors comme suit:
 \begin{align}
    \mathrm{d}\ln(Y_t / H_t) &= W_t + B_t \label{eq:lp_decomp_final} \\
    &+ \overline{\alpha}_t \mathrm{d}\ln(K_t / H_t) + (1 - \overline{\alpha}_t) \mathrm{d}\ln(L_t / H_t) + R_t. \nonumber
 \end{align}
 La contribution du capital est calculée par heure et la composition du travail rend compte du changement des services de travail par heure. Le tableau suivant donne l'écriture équivalente avec le capital par unité de services de travail et présente séparément la croissance des services de travail par heure.
+
+La PTF agrégée correspond à $W_t + B_t + R_t$. Entre les deux périodes entourant 2000, sa croissance ralentit de \TFPSlowdownCost{} point par année. Si l'on pondère plutôt les services de capital et de travail par leur contribution directe et indirecte aux ventes du réseau intérieur à ses clients externes, le ralentissement est de \TFPSlowdownNetwork{} point. Dans les deux cas, la contribution intra-sectorielle diminue de \WithinSlowdownMidLate{} point. La décomposition de l'efficacité allocative de \citet{Baqaee_Farhi_aggregation} demanderait aussi de tenir compte des intrants achetés hors du réseau, dont les importations, et de mesurer les distorsions entre producteurs.
 
 \includetables{note_decomposition_kl}
 

@@ -135,7 +135,7 @@ def compute_tfp_decomposition(df_ind, start, end, base_col):
     DataFrame with columns: year, within, baumol, total.
         'within' = sum_i S_{i,t0} * d ln A_i  (base-period weights)
         'baumol' = sum_i (S_bar_i - S_{i,t0}) * d ln A_i  (weight changes)
-        'total'  = within + baumol = Hulten aggregate TFP (= d ln A)
+        'total'  = within + baumol = current-share weighted industry TFP
     """
     result = pd.DataFrame({'year': range(start, end + 1)})
 
@@ -171,7 +171,7 @@ def industry_lp_contrib(df_ind, yearly_df, start, end):
 def industry_tfp_contrib(df_ind, start, end, base_col):
     """Annualized industry contributions to aggregate TFP growth.
 
-    Returns the raw Hulten within-industry and Baumol components,
+    Returns the fixed-share and changing-share industry MFP contributions,
     annualized over the requested subperiod.
     """
     cols = ['year', 'industry', 's_bar', base_col, 'tfp_growth']
@@ -710,6 +710,12 @@ yearly['labor_composition'] = (1 - yearly['alpha_bar']) * (yearly['dlnL'] - year
 yearly['reconciliation'] = (yearly['dlnY'] - yearly['dlnA']
                             - yearly['alpha_bar'] * yearly['dlnK']
                             - (1 - yearly['alpha_bar']) * yearly['dlnL'])
+yearly['tfp_cost'] = yearly['dlnA'] + yearly['reconciliation']
+network_weights = pd.read_csv(DATA_DIR / 'lambda.csv', usecols=['year', 'lambda_k', 'lambda_l'])
+yearly = yearly.merge(network_weights.drop_duplicates(), on='year', how='left', validate='one_to_one')
+weights = yearly.loc[yearly['year'] > 1961, ['lambda_k', 'lambda_l']]
+assert (weights > 0).all().all() and np.allclose(weights.sum(axis=1), 1)
+yearly['tfp_network'] = yearly['dlnY'] - yearly['lambda_k'] * yearly['dlnK'] - yearly['lambda_l'] * yearly['dlnL']
 yearly['capital_per_service'] = yearly['alpha_bar'] * (yearly['dlnK'] - yearly['dlnL'])
 yearly['services_per_hour'] = yearly['dlnL'] - yearly['dlnH']
 
@@ -760,7 +766,7 @@ print(pd.DataFrame({
 fig, ax = setup_figure()
 
 bridge_labels = [
-    '1980--2000', 'PTF intra-\nsectorielle', r"R\'eallocation", 'Capital',
+    '1980--2000', 'PTF intra-\nsectorielle', 'Parts\nsectorielles', 'Capital',
     'Composition\ndu travail', r"\'Ecart" + "\n" + r"d'agr\'egation", '2000--2019',
 ]
 x = np.arange(len(bridge_labels))
@@ -823,14 +829,17 @@ finalize_figure(fig, ax, FIG_DIR / 'note_labor_productivity.png')
 
 fig, ax = setup_figure()
 
-tfp_total_index = 100 * np.exp(decomp_full['total'].cumsum())
-tfp_within_index = 100 * np.exp(decomp_full['within'].cumsum())
+tfp_growth = yearly.set_index('year')['tfp_cost'].reindex(decomp_full['year'])
+tfp_growth.loc[1961] = 0
+assert tfp_growth.notna().all()
+tfp_total_index = 100 * np.exp(tfp_growth.cumsum())
+tfp_within_index = 100 * np.exp((tfp_growth - decomp_full.set_index('year')['baumol']).cumsum())
 
 ax.plot(decomp_full['year'], tfp_total_index,
         label='Total', color=PALETTE[0], linewidth=2)
 # Counterfactual: TFP if economic structure stayed at 1961 shares.
 ax.plot(decomp_full['year'], tfp_within_index,
-        label=r"Sans effet de r\'eallocation", color=PALETTE[1], linewidth=2)
+        label=r"Parts de 1961", color=PALETTE[1], linewidth=2)
 
 ax.set_xlim(1961, 2019)
 ax.set_xticks(range(1965, 2015 + 1, 5))
@@ -842,7 +851,7 @@ yticks = np.arange(ymin, ymax + ystep, ystep)
 ax.set_ylim(ymin, ymax)
 ax.set_yticks(yticks)
 ax.set_yticklabels([f'{int(t)}' for t in yticks], fontsize=11)
-ax.set_ylabel('PTF agr\'eg\'ee (1961=100)', fontsize=11, rotation=0, ha='left')
+ax.set_ylabel(r"PTF agr\'eg\'ee (1961=100)", fontsize=11, rotation=0, ha='left')
 ax.yaxis.set_label_coords(0, 1.02)
 ax.grid(True, which='major', axis='y', color='gray', linestyle=':', linewidth=0.5)
 
@@ -853,7 +862,7 @@ blue_y = np.interp(blue_x, decomp_full['year'], tfp_total_index) + 1.8
 label_box = dict(facecolor='white', edgecolor='none', alpha=0.9, pad=0.2)
 
 ax.text(green_x, green_y,
-        r"Sans effet de r\'eallocation"
+        r"Parts de 1961"
         + f' ({format_fr_number(tfp_within_index.iloc[-1], 0)})',
         color=PALETTE[1], fontsize=9.5, fontweight='bold', ha='left', va='center',
         bbox=label_box)
@@ -984,7 +993,7 @@ finalize_figure(fig, ax, FIG_DIR / 'note_baumol_scatter.png')
 # 11. Figure 5: Broad-sector change in productivity contributions      #
 ########################################################################
 
-# Aggregate the industry-level Hulten TFP contributions to broad
+# Aggregate the value-added-weighted industry TFP contributions to broad
 # StatsCan sectors and compare 1980--2000 with 2000--2019. The figure
 # preserves the raw TFP accounting because it sums the original
 # within-industry and Baumol terms inside each broad sector.
@@ -1050,7 +1059,7 @@ ax.axvline(0, color='k', linewidth=0.8)
 ax.grid(True, which='major', axis='x', color='gray', linestyle=':', linewidth=0.5)
 
 ax.set_xlabel(
-    r'Variation de contribution \`a la croissance agr\'eg\'ee de la PTF (p.p.)',
+    r'Variation de la contribution de la PTF sectorielle pond\'er\'ee (p.p.)',
     fontsize=11,
 )
 ax.tick_params(axis='x', labelsize=10.5)
@@ -1104,7 +1113,7 @@ with open(TAB_DIR / 'note_decomposition.tex', 'w') as f:
         r'\midrule',
         row(r'$\Delta \ln(Y/H)$', lp),
         row(r'\quad PTF intra-sectorielle', within),
-        row(r"\quad R\'eallocation", baumol),
+        row(r"\quad Parts sectorielles", baumol),
         row(r'\quad Capital par heure ($K/H$)', capital),
         row(r'\quad Composition du travail', labor_composition),
         row(r"\quad \'Ecart d'agr\'egation", recon),
@@ -1134,7 +1143,7 @@ with open(TAB_DIR / 'note_decomposition_kl.tex', 'w') as f:
         r'\midrule',
         row(r'$\Delta \ln(Y/H)$', lp),
         row(r'\quad PTF intra-sectorielle', within),
-        row(r"\quad R\'eallocation", baumol),
+        row(r"\quad Parts sectorielles", baumol),
         row(r'\quad Capital par unit\'e de travail ($K/L$)', kl_c),
         row(r'\quad Services de travail par heure', services_per_hour),
         row(r"\quad \'Ecart d'agr\'egation", recon),
@@ -1499,6 +1508,8 @@ with open(TAB_DIR / 'note_numbers.tex', 'w') as f:
         r'\newcommand{\LPGrowthLate}{' + format_fr_number(lp[3], 2) + r'}',
         r'\newcommand{\LPSlowdownMidLate}{' + format_fr_number(lp_slowdown_mid_late, 2) + r'}',
         r'\newcommand{\WithinSlowdownMidLate}{' + format_fr_number(within[2] - within[3], 2) + r'}',
+        r'\newcommand{\TFPSlowdownCost}{' + format_fr_number(annualize(yearly, 'tfp_cost', 1980, 2000) - annualize(yearly, 'tfp_cost', 2000, 2019), 3) + '}',
+        r'\newcommand{\TFPSlowdownNetwork}{' + format_fr_number(annualize(yearly, 'tfp_network', 1980, 2000) - annualize(yearly, 'tfp_network', 2000, 2019), 3) + '}',
         r'\newcommand{\ReallocationWorseningMidLate}{' + format_fr_number(baumol[2] - baumol[3], 2) + r'}',
         r'\newcommand{\CounterfactualProductivityGapLate}{' + format_fr_number(counterfactual_productivity_gap_2019, 1) + r'}',
         r'\newcommand{\CapitalContributionMid}{' + format_fr_number(capital[2], 2) + r'}',

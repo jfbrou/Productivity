@@ -1,3 +1,4 @@
+import argparse
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -5,6 +6,13 @@ import matplotlib.pyplot as plt
 import matplotlib.patheffects as path_effects
 from matplotlib import rc
 from stats_can import StatsCan
+
+from gross_output_domar import reconcile_domar, write_domar_benchmark
+
+parser = argparse.ArgumentParser(description="Run the industry productivity accounts.")
+parser.add_argument('--domar-only', action='store_true',
+                    help='Generate only the gross-output comparison table.')
+args = parser.parse_args()
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / 'data'
@@ -97,6 +105,11 @@ df = df[~df['North American Industry Classification System (NAICS)'].isin(drop_l
 # Keep the relevant variables
 relevant_vars = [
     'Multifactor productivity based on value-added',
+    'Multifactor productivity based on gross output',
+    'Gross output',
+    'Real gross output',
+    'Cost of intermediate inputs',
+    'Intermediate inputs',
     'Labour input',
     'Capital input',
     'Gross domestic product (GDP)', 
@@ -117,6 +130,11 @@ df = df.rename(columns={
     'North American Industry Classification System (NAICS)': 'industry',
     'REF_DATE': 'date',
     'Multifactor productivity based on value-added': 'tfp',
+    'Multifactor productivity based on gross output': 'gross_output_tfp',
+    'Gross output': 'gross_output',
+    'Real gross output': 'real_gross_output',
+    'Cost of intermediate inputs': 'intermediate_cost',
+    'Intermediate inputs': 'intermediates',
     'Labour input': 'labor',
     'Capital input': 'capital',
     'Gross domestic product (GDP)': 'va',
@@ -166,7 +184,7 @@ def average_consecutive(values, industries):
     return values.groupby(industries).transform(lambda series: series.rolling(2).mean())
 
 
-def prepare_scope(panel, suffix, excluded):
+def prepare_scope(panel, suffix, excluded, *, network=False):
     scope = panel.loc[~panel['naics'].isin(excluded)].copy()
     for denominator, weight in [('va', 'b'), ('capital_cost', 'omega_k'), ('labor_cost', 'omega_l')]:
         share = scope[denominator] / scope.groupby('year')[denominator].transform('sum')
@@ -177,23 +195,30 @@ def prepare_scope(panel, suffix, excluded):
     scope['alpha_k'] = average_consecutive(capital_share, scope['naics'])
     scope['alpha_l'] = 1 - scope['alpha_k']
 
-    factor_weights = scope.loc[scope['year'] > 1961, [f'lambda_k{suffix}', f'lambda_l{suffix}']]
-    if not np.isfinite(factor_weights.to_numpy()).all() or not np.allclose(factor_weights.sum(axis=1), 1):
-        raise ValueError(f'Missing or invalid input-output weights for {suffix or "the full economy"}')
+    if network:
+        weight_k, weight_l = scope[f'lambda_k{suffix}'], scope[f'lambda_l{suffix}']
+    else:
+        capital_cost = scope.groupby('year')['capital_cost'].transform('sum')
+        labor_cost = scope.groupby('year')['labor_cost'].transform('sum')
+        weight_k = average_consecutive(capital_cost / (capital_cost + labor_cost), scope['naics'])
+        weight_l = 1 - weight_k
+    weights = pd.concat([weight_k, weight_l], axis=1).loc[scope['year'] > 1961]
+    if not ((weights > 0).all().all() and np.allclose(weights.sum(axis=1), 1)):
+        raise ValueError(f'Invalid aggregate factor weights for sample {suffix!r}, network={network}')
 
-    scope['capital_reallocation'] = (
-        scope['b'] * scope['alpha_k'] - scope['omega_k'] * scope[f'lambda_k{suffix}']
+    scope['capital_adjustment'] = (
+        scope['b'] * scope['alpha_k'] - scope['omega_k'] * weight_k
     ) * scope['capital_growth']
-    scope['labor_reallocation'] = (
-        scope['b'] * scope['alpha_l'] - scope['omega_l'] * scope[f'lambda_l{suffix}']
+    scope['labor_adjustment'] = (
+        scope['b'] * scope['alpha_l'] - scope['omega_l'] * weight_l
     ) * scope['labor_growth']
 
     # Check the decomposition against observed value-added growth and the
     # published industry MFP series, allowing for rounding of source indices.
     observed = (scope['b'] * scope['real_va_growth']
-                - scope[f'lambda_k{suffix}'] * scope['omega_k'] * scope['capital_growth']
-                - scope[f'lambda_l{suffix}'] * scope['omega_l'] * scope['labor_growth'])
-    accounting = scope['b'] * scope['tfp_growth'] + scope['capital_reallocation'] + scope['labor_reallocation']
+                - weight_k * scope['omega_k'] * scope['capital_growth']
+                - weight_l * scope['omega_l'] * scope['labor_growth'])
+    accounting = scope['b'] * scope['tfp_growth'] + scope['capital_adjustment'] + scope['labor_adjustment']
     residual = (observed - accounting).groupby(scope['year']).sum(min_count=1).abs().max()
     if residual > 5e-5:
         raise ValueError(f'Sector MFP does not reconcile with observed value added: {residual:.3g}')
@@ -206,16 +231,16 @@ def industry_terms(scope, start, end):
     fixed = active['naics'].map(base)
     active['within'] = fixed * active['tfp_growth']
     active['between'] = (active['b'] - fixed) * active['tfp_growth']
-    active['total'] = active[['within', 'between', 'capital_reallocation', 'labor_reallocation']].sum(axis=1)
+    active['total'] = active[['within', 'between', 'capital_adjustment', 'labor_adjustment']].sum(axis=1)
     return active
 
 
 def annual_decomposition(scope, start, end):
     annual = industry_terms(scope, start, end).groupby('year')[
-        ['within', 'between', 'capital_reallocation', 'labor_reallocation', 'total']
+        ['within', 'between', 'capital_adjustment', 'labor_adjustment', 'total']
     ].sum(min_count=1)
     annual = annual.rename(columns={'within': 'productivity', 'between': 'baumol',
-                                    'capital_reallocation': 'capital', 'labor_reallocation': 'labor'})
+                                    'capital_adjustment': 'capital', 'labor_adjustment': 'labor'})
     return annual.reindex(range(start, end + 1), fill_value=0).reset_index()
 
 
@@ -224,8 +249,20 @@ decompositions = {
     suffix: {period: annual_decomposition(scope, *period) for period in PERIODS}
     for suffix, scope in scopes.items()
 }
+network_decompositions = {}
+for suffix, excluded in SCOPES.items():
+    network_scope = prepare_scope(df, suffix, excluded, network=True)
+    network_decompositions[suffix] = {
+        period: annual_decomposition(network_scope, *period) for period in PERIODS
+    }
+
 df_1961_2019 = decompositions[''][1961, 2019]
 df_1961_2019_no_oge = decompositions['_no_oge'][1961, 2019]
+
+write_domar_benchmark(df, decompositions[''], TAB_DIR / 'tfp_decomposition_domar.tex')
+if args.domar_only:
+    reconcile_domar(scopes[''])
+    raise SystemExit(0)
 
 
 def tfp_indices(annual):
@@ -337,10 +374,11 @@ ax.patch.set_alpha(0.0)
 
 # Plot the data
 components = 100 * df_1961_2019[['productivity', 'labor', 'baumol', 'capital']].cumsum()
-ax.stackplot(df_1961_2019['year'], components[['productivity', 'labor']].values.T,
-             colors=palette[0:2], labels=['Within-industry TFP', 'Labor reallocation'])
-ax.stackplot(df_1961_2019['year'], components[['baumol', 'capital']].values.T,
-             colors=palette[2:4], labels=['Baumol', 'Capital reallocation'])
+years = df_1961_2019['year']
+ax.stackplot(years, components.clip(lower=0).values.T, colors=palette[:4],
+             labels=['Within-industry TFP', 'Labor weighting adjustment',
+                     'Changing industry shares', 'Capital weighting adjustment'])
+ax.stackplot(years, components.clip(upper=0).values.T, colors=palette[:4])
 ax.plot(df_1961_2019['year'], components.sum(axis=1), color='white', linestyle='dotted',
         linewidth=1.5, label='Total',
         path_effects=[path_effects.withStroke(linewidth=2.5, foreground='#374151')])
@@ -373,9 +411,9 @@ def write_decomposition_table(suffix, title, sample_note):
     }
     labels = {
         'productivity': 'Within-industry TFP growth',
-        'baumol': 'Baumol effects',
-        'capital': 'Capital reallocation',
-        'labor': 'Labor reallocation',
+        'baumol': 'Changing industry shares',
+        'capital': 'Capital weighting adjustment',
+        'labor': 'Labor weighting adjustment',
         'total': 'Total',
     }
     lines = [
@@ -408,11 +446,41 @@ def write_decomposition_table(suffix, title, sample_note):
     print(pd.DataFrame(results).to_string(float_format=lambda rate: f'{rate:.6f}'))
 
 
-write_decomposition_table('', 'TFP growth decomposition', 'Full 39-industry sample.')
+write_decomposition_table('', 'TFP growth decomposition', 'Full 39-industry sample. Aggregate capital and labor weights are their shares of combined factor costs.')
 write_decomposition_table('_no_oge', r'TFP growth decomposition excluding oil \& gas extraction',
-                          'Value-added and factor-cost shares are renormalized and the input-output weights are rebuilt for the retained industries.')
+                          'All value-added and factor-cost shares are computed within the retained industries.')
 write_decomposition_table('_no_stagnant', r'TFP growth decomposition excluding oil \& gas extraction, mining, and F.I.R.E.',
-                          'Value-added and factor-cost shares are renormalized and the input-output weights are rebuilt for the retained industries.')
+                          'All value-added and factor-cost shares are computed within the retained industries.')
+
+# Keep the alternative on the same observed output path in each sample.
+network_rows = {}
+for suffix, sample in [('', 'Full sample'), ('_no_oge', 'Excl. oil/gas'),
+                       ('_no_stagnant', 'Excl. oil/gas, mining, F.I.R.E.')]:
+    for name, accounts in [('Factor costs', decompositions), ('Network', network_decompositions)]:
+        rates = {period: 100 * annual.set_index('year').iloc[1:].mean()
+                 for period, annual in accounts[suffix].items()}
+        drop = rates[1980, 2000] - rates[2000, 2019]
+        network_rows[sample, name] = [rates[1980, 2000]['total'], rates[2000, 2019]['total'],
+                                      drop['total'], drop['capital'], drop['labor']]
+network_table = pd.DataFrame.from_dict(network_rows, orient='index',
+    columns=['1980--2000', '2000--2019', 'Slowdown', 'Capital', 'Labor'])
+network_table.index = pd.MultiIndex.from_tuples(network_table.index, names=['Industries', 'Weights'])
+network_lines = [r'\begin{tabular}{llrrrrr}\hline\hline',
+                 r'Sample & Weights & 1980--2000 & 2000--2019 & Slowdown & Capital & Labor \\ \hline']
+for (sample, weights), row in network_table.iterrows():
+    label = sample if weights == 'Factor costs' else ''
+    network_lines.append(' & '.join([label, weights, *(f'{value:.3f}' for value in row)]) + r' \\')
+network_lines.append(r'\hline\hline\end{tabular}')
+(TAB_DIR / 'tfp_decomposition_network.tex').write_text(
+    r'\begin{table}[htbp]\centering\begin{threeparttable}' + '\n'
+    + r'\caption{Sensitivity to domestic input-output weights}\label{tab:tfp_network}' + '\n'
+    + r'\footnotesize\setlength{\tabcolsep}{3pt}' + '\n' + '\n'.join(network_lines) + '\n'
+    + r'\begin{tablenotes}[flushleft]\footnotesize\item Annual log percentage points. '
+    + 'The first two numeric columns give mean TFP growth. Slowdown is the earlier rate less the later rate. '
+    + 'Capital and labor give the contributions of the two weighting adjustments to that slowdown. '
+    + 'Each pair uses the same industries, output, input volumes and within-industry TFP series.'
+    + r'\end{tablenotes}\end{threeparttable}\end{table}' + '\n', encoding='utf-8')
+print(network_table.to_string(float_format=lambda rate: f'{rate:.6f}'))
 
 
 ########################################################################
@@ -462,8 +530,8 @@ label_map = {
 
 df_i = industry_terms(scopes[''], 1961, 2019)
 df_i['industry'] = df_i['industry'].map(label_map)
-df_i = df_i.loc[df_i['year'] > 1961, ['year', 'naics', 'industry', 'within', 'between', 'capital_reallocation', 'labor_reallocation', 'total']]
-df_i = df_i.groupby('naics', as_index=False).agg({'within': 'sum', 'between': 'sum', 'capital_reallocation': 'sum', 'labor_reallocation': 'sum', 'total': 'sum', 'industry': lambda x: x.unique()[0]})
+df_i = df_i.loc[df_i['year'] > 1961, ['year', 'naics', 'industry', 'within', 'between', 'capital_adjustment', 'labor_adjustment', 'total']]
+df_i = df_i.groupby('naics', as_index=False).agg({'within': 'sum', 'between': 'sum', 'capital_adjustment': 'sum', 'labor_adjustment': 'sum', 'total': 'sum', 'industry': lambda x: x.unique()[0]})
 df_i = df_i.sort_values(by='total', ascending=False)
 
 # Calculate the growth rates of TFP and value added
@@ -481,16 +549,15 @@ fig.patch.set_alpha(0.0)
 ax.patch.set_alpha(0.0)
 
 # Plot the data
-ax.bar(df_i['industry'], df_i['total'], color=palette[1], linewidth=0.5, edgecolor='k')
+ax.bar(df_i['industry'], 100 * df_i['total'], color=palette[1], linewidth=0.5, edgecolor='k')
 
 # Set the horizontal axis
 ax.tick_params(axis='x', labelrotation=90)
 
 # Set the vertical axis
-ax.set_ylim(-0.1, 0.06)
-ax.set_yticks(np.arange(-0.1, 0.06 + 0.01, 0.02))
-ax.set_yticklabels([str(x) + r'\%' for x in range(-10, 6 + 1, 2)], fontsize=14)
-ax.set_ylabel('TFP growth contribution', fontsize=14, rotation=0, ha='left')
+ax.yaxis.set_major_locator(plt.MultipleLocator(2))
+ax.tick_params(axis='y', labelsize=14)
+ax.set_ylabel('Cumulative contribution (log points)', fontsize=14, rotation=0, ha='left')
 ax.yaxis.set_label_coords(0, 1.01)
 
 # Remove the top and right axes

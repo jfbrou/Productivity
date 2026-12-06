@@ -1,7 +1,7 @@
 \section{Empirical results}
 \label{s:empirical results}
 
-The findings are presented in three steps. First, I examine raw correlations in the data to test for ``symptoms'' of Baumol's cost disease in Canada. Second, I present the main decomposition of aggregate TFP growth to isolate the relative contributions of within-industry TFP growth, structural change, and factor reallocation. Third, I analyze the contributions of different industries, with a specific focus on the outsized role of the resource and F.I.R.E. sectors.
+I first examine whether changes in industry prices and expenditure shares match the patterns predicted by Baumol's cost disease. I then decompose the TFP slowdown and compare the results across weighting methods and industry samples.
 
 \subsection{The symptoms of a cost disease}
 
@@ -57,7 +57,7 @@ Table \ref{tab:tfp_decomposition} reports annual average TFP growth and its four
 
 \includetables{tfp_decomposition}
 
-Across the entire sample, aggregate TFP grows by 0.54\% per year. Within-industry TFP growth contributes 0.77 percentage points and changing industry shares subtract 0.25 points. The capital and labor terms contribute $-0.05$ and $+0.07$ points, respectively. Figure \ref{fig:tfp_decomposition} shows their cumulative contributions in log points.
+Across the entire sample, aggregate TFP grows by 0.54\% per year. Within-industry TFP growth contributes 0.77 percentage points and changing industry shares subtract 0.25 points. The capital and labor adjustments contribute $-0.04$ and $+0.07$ points, respectively. Figure \ref{fig:tfp_decomposition} shows their cumulative contributions in log points.
 
 \begin{figure}[h!]
     \centering
@@ -66,9 +66,9 @@ Across the entire sample, aggregate TFP grows by 0.54\% per year. Within-industr
     \label{fig:tfp_decomposition}
 \end{figure}
 
-Aggregate TFP growth averages 1.06\% in 1961--1980 and 0.62\% in 1980--2000 before falling to $-0.08$\% in 2000--2019.
+Aggregate TFP growth averages 1.06\% in 1961--1980 and 0.63\% in 1980--2000 before falling to $-0.07$\% in 2000--2019. The decline between the last two periods is 0.705 percentage points per year, calculated before rounding.
 
-\paragraph{Within-industry productivity growth.} The contribution falls from 1.10 percentage points in 1961--1980 to 0.73 in 1980--2000 and 0.08 in 2000--2019. The 0.65-point decline between the two later periods accounts for about 93\% of the 0.70-point slowdown in aggregate TFP growth.
+\paragraph{Within-industry productivity growth.} At each period's starting shares, industry productivity contributes 1.10 points in 1961--1980, 0.73 in 1980--2000 and 0.08 in 2000--2019. The 0.650-point decline between the last two periods accounts for 92.2\% of the aggregate TFP slowdown. Holding the same GDP shares on both sides of 2000 gives declines of 0.70 points using 1980 shares and 0.53 using 2000 shares. Both exceed half the aggregate slowdown.
 
 \begin{figure}[h!]
     \centering
@@ -79,7 +79,11 @@ Aggregate TFP growth averages 1.06\% in 1961--1980 and 0.62\% in 1980--2000 befo
 
 \paragraph{Changing industry shares.} The Baumol contribution moves from $-0.07$ points in 1961--1980 to $-0.14$ in 1980--2000 and $-0.16$ in 2000--2019. Figure \ref{fig:baumol} compares two compounded paths starting in 1961. Holding the industry shares fixed in the productivity term and holding the other contributions at their measured values produces a TFP index 15.6\% higher in 2019.
 
-\paragraph{Factor reallocation.} The combined capital and labor terms move from $+0.03$ points in 1980--2000 to approximately zero in 2000--2019. The small net change reflects offsetting capital and labor contributions in the domestic-network accounting.
+\paragraph{Capital and labor weighting.} The two adjustments together contribute 0.037 points per year before 2000 and 0.002 after 2000. Capital therefore adds 0.048 points to the slowdown and labor offsets 0.014, for a net contribution of 0.035 points before rounding. This measures the difference between counting input growth with industry GDP weights and with factor-expenditure weights. The accounts cannot tell whether a worker or machine would have produced more in a different industry.
+
+\paragraph{Alternative weights and gross output.} With the domestic network weights, aggregate TFP growth falls from 0.622\% to $-0.079$\%, a slowdown of 0.700 points. Only the capital and labor adjustments change. The same 0.650-point within-industry decline accounts for 92.8\% of this total (Table \ref{tab:tfp_network}). The conventional gross-output Domar calculation changes both the industry productivity measure and its weight. It gives a slowdown of 0.642 points, of which 0.652 comes from within industries. Changing Domar weights offset 0.010 points (Table \ref{tab:tfp_decomposition_domar}). Both methods locate the slowdown within industries.
+
+The 0.0635-point difference between the baseline and Domar slowdowns has two parts. The factor-weight adjustments account for 0.0346 points. The other 0.0289 comes from the difference between the current-share sums of published value-added and gross-output industry productivity. The industry sums coincide to first order under consistent volume measures and when input costs exhaust sales. Statistics Canada's measured capital costs can leave a gap between input costs and output value \citep{Gu_2018_MFP}. The replication code also reconciles the finite-year weights and the published output and input volume indices.
 
 \subsection{The industrial anatomy of the slowdown}
 
@@ -92,7 +96,7 @@ Although the aggregate decomposition indicates that the Baumol effect is not the
     \label{fig:tfp_contribution_industry}
 \end{figure}
 
-The sources of these negative contributions become clearer when comparing industry-level TFP growth (Figure \ref{fig:tfp_growth_industry}) with nominal GDP growth (Figure \ref{fig:va_growth_industry}) in Appendix \ref{a:appendix}. The sectors with the largest negative contributions---especially oil and gas extraction---are those experiencing the deepest TFP contractions over the entire sample. Yet these same industries have expanded markedly in nominal terms. This decoupling, in which a sector becomes less efficient while claiming a larger share of the economy, is the defining signature of Baumol's cost disease.
+The sources of these negative contributions become clearer when comparing industry-level TFP growth (Figure \ref{fig:tfp_growth_industry}) with nominal GDP growth (Figure \ref{fig:va_growth_industry}) in Appendix \ref{a:appendix}. The sectors with the largest negative contributions---especially oil and gas extraction---are those experiencing the deepest TFP contractions over the entire sample. Yet these same industries have expanded markedly in nominal terms. A rising nominal GDP share gives an industry with falling measured TFP more weight in the aggregate.
 
 While Figure \ref{fig:tfp_contribution_industry} highlights which industries ultimately pulled aggregate TFP growth up or down over the entire sample (1961--2019), it does not directly indicate where the slowdown itself originated. To isolate the sources of the deceleration, Figure \ref{fig:tfp_growth_change_industry} instead focuses on changes in industry-level TFP growth rates over time, plotting for each industry the difference in average annual TFP growth between 1961--1980 and 2000--2019.
 
@@ -105,7 +109,7 @@ While Figure \ref{fig:tfp_contribution_industry} highlights which industries ult
 
 The resulting pattern reveals that the slowdown is broad-based rather than driven by a few industries. The distribution is sharply skewed to the left: only a handful of industries experience faster productivity growth in the post-2000 period, while the vast majority exhibit a deceleration, often substantial. This pattern is particularly pronounced in manufacturing, where many industries shift from positive TFP growth before 1980 to near-zero or negative growth after 2000.
 
-\paragraph{Resource and F.I.R.E. sectors.} Table \ref{tab:tfp_decomposition_no_oge} rebuilds the input-output weights and normalizes the shares over the industries remaining after oil and gas extraction is excluded. Post-2000 TFP growth is 0.10\% in this restricted accounting exercise, compared with $-0.08$\% for the full sample. The within-industry contribution still declines from 0.85 to 0.22 points per year.
+\paragraph{Resource and F.I.R.E. sectors.} Table \ref{tab:tfp_decomposition_no_oge} recomputes all GDP and factor-cost shares after excluding oil and gas extraction. Post-2000 TFP growth is 0.12\% in this sample, compared with $-0.07$\% in the full sample. The within-industry contribution declines from 0.85 to 0.22 points per year.
 
 \includetables{tfp_decomposition_no_oge}
 
@@ -114,9 +118,9 @@ Table \ref{tab:tfp_decomposition_no_stagnant} also excludes mining and F.I.R.E. 
 \subsection{A comparison with the United States}
 \label{s:usa}
 
-To place the Canadian experience in perspective, I compare my results with those for the United States. \citet{Halperin_Mazlish_2024} apply the same decomposition to U.S. data over the 1947--2016 period to analyze the post-1973 productivity slowdown, which is presented in Table \ref{tab:tfp_decomposition_usa}. The parallels between the two economies are striking.
+Table \ref{tab:tfp_decomposition_usa} reproduces the estimates and terminology of \citet{Halperin_Mazlish_2024} for the U.S. over 1947--2016. Their comparison uses a break in 1973 and provides a reference for the size of the within-industry decline.
 
-First, the dominant source of stagnation is the same on both sides of the border. \citet{Halperin_Mazlish_2024} show that the U.S. productivity slowdown is driven overwhelmingly by a collapse in the within-industry component; they estimate that this contribution fell by roughly 0.75 percentage points after 1973. This mirrors my results for Canada and suggests that the slowdown is not an idiosyncratic national phenomenon but part of a broader global deceleration in technological progress---a pattern consistent with the view that ``ideas are getting harder to find'' \citep{Bloom_Jones_VanReenen_Webb_2020}.
+The within-industry contribution in their U.S. decomposition fell by 0.75 points per year after 1973. The corresponding Canadian decline around 2000 was 0.65 points. These estimates describe similar changes in measured productivity across different periods. Distinguishing a common change in technology from country-specific changes in industry or firm dynamics requires additional evidence.
 
 \begin{table}[h!]
     \centering

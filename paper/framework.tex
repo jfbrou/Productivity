@@ -1,21 +1,7 @@
 \section{Theoretical framework}
 \label{s:theoretical framework}
 
-The decomposition combines value-added growth accounting with cost-based factor weights derived from the input-output network of \citet{Baqaee_Farhi_2019}. The two calculations use distinct expenditure weights.
-
-\paragraph{Input-output definitions.} Let $N$ denote the number of industries. The network has $N + 2$ nodes, including capital and labor. Let $Z_{ijt}$ denote domestic intermediate expenditure by industry $i$ on goods supplied by industry $j$. The measured input cost of industry $i$ is the sum of domestic intermediate and primary-factor costs:
-\begin{equation*}
-    C_{it} = \sum_{j = 1}^{N} Z_{ijt} + r_{it} K_{it} + w_{it} L_{it}, \quad \forall i \in \{1, \ldots, N\}.
-\end{equation*}
-The first $N$ columns of the cost-share matrix $\bm{\Omega}_t$ contain the ratios $Z_{ijt} / C_{it}$. The last two columns contain $r_{it} K_{it} / C_{it}$ and $w_{it} L_{it} / C_{it}$. The capital and labor rows are zero. Each industry row sums to one, including its expenditure on the two factors.
-
-Let $F_{jt}$ be the value of domestic shipments by industry $j$ to users outside the production network under study. In the full sample these include final uses, exports, and shipments to industries outside the harmonized business-sector accounts. Define $f_{jt} = F_{jt} / \sum_{i = 1}^{N} F_{it}$ for industry nodes and set the two factor entries to zero. The corresponding weights are:
-\begin{equation*}
-    \bm{\lambda}_t^{\prime} = \mathbf{f}_t^{\prime} (\mathbf{I} - \bm{\Omega}_t)^{-1}.
-\end{equation*}
-The final two entries, $\lambda_t^K$ and $\lambda_t^L$, measure how much of a marginal unit of this boundary demand is absorbed by the two primary factors through domestic production. The empirical network closes on these two factors and abstracts from the separate role of imported inputs. In the sector exclusions I remove the corresponding rows and columns, recompute costs and factor weights on the retained network, and count shipments to excluded industries as demand outside that network.
-
-\paragraph{Value-added growth accounting.} Let $V_{it}$ be nominal value added and let $Y_{it}$ denote real value added in industry $i$. Define $b_{it} = V_{it} / \sum_{j = 1}^{N} V_{jt}$ and aggregate real value-added growth with these shares:
+\paragraph{Value-added growth accounting.} For the $N$ industries in the sample, let $V_{it}$ be nominal value added and let $Y_{it}$ denote real value added in industry $i$. Define $b_{it} = V_{it} / \sum_{j = 1}^{N} V_{jt}$ and aggregate real value-added growth with these shares:
 \begin{equation*}
     \mathrm{d}\ln(Y_t) = \sum_{i = 1}^{N} b_{it} \mathrm{d}\ln(Y_{it}).
 \end{equation*}
@@ -35,16 +21,38 @@ I aggregate the two inputs using their respective expenditure shares:
     \mathrm{d}\ln(L_t) = \sum_{i = 1}^{N} \omega_{it}^L \mathrm{d}\ln(L_{it}).
 \end{align*}
 
-\paragraph{Productivity growth decomposition.} I define aggregate TFP growth as real value-added growth less capital and labor growth weighted by their domestic network shares:
+\paragraph{Aggregate factor costs.} The baseline uses the capital share of the sample's combined capital costs and labor compensation. The labor share is its complement:
 \begin{equation*}
-    \mathrm{d}\ln(A_t) = \mathrm{d}\ln(Y_t) - \lambda_t^K \mathrm{d}\ln(K_t) - \lambda_t^L \mathrm{d}\ln(L_t).
+    \theta_t^{K} = \frac{\sum_i r_{it} K_{it}}{\sum_i (r_{it} K_{it} + w_{it} L_{it})} \qquad \theta_t^{L} = 1 - \theta_t^{K}.
+\end{equation*}
+Thus an industry's contribution to aggregate capital growth depends on its share of total capital costs. The resulting capital index enters the aggregate productivity calculation with the capital share of total factor costs. I recalculate all shares within each sample.
+
+\paragraph{Productivity growth decomposition.} Aggregate TFP growth measures real value-added growth in excess of the contribution of capital and labor services:
+\begin{equation*}
+    \mathrm{d}\ln(A_t) = \mathrm{d}\ln(Y_t) - \theta_t^{K} \mathrm{d}\ln(K_t) - \theta_t^{L} \mathrm{d}\ln(L_t).
 \end{equation*}
 Substituting the industry accounts and adding and subtracting the contributions at the starting-year value-added shares gives the decomposition over $t_0$ to $t_1$:
 \begin{alignat}{2}
     \sum_{t = t_0 + 1}^{t_1} \mathrm{d}\ln(A_t) &= \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} b_{it_0} \mathrm{d}\ln(A_{it}) &&\quad \text{\textcolor{HEC}{Within-industry TFP growth}} \label{eq:productivity} \\
-    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} - b_{it_0}) \mathrm{d}\ln(A_{it}) &&\quad \text{\textcolor{HEC}{Baumol effects}} \label{eq:baumol} \\
-    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} \alpha_{it}^K - \omega_{it}^K \lambda_t^K) \mathrm{d}\ln(K_{it}) &&\quad \text{\textcolor{HEC}{Capital reallocation}} \label{eq:capital} \\
-    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} \alpha_{it}^L - \omega_{it}^L \lambda_t^L) \mathrm{d}\ln(L_{it}). &&\quad \text{\textcolor{HEC}{Labor reallocation}} \label{eq:labor}
+    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} - b_{it_0}) \mathrm{d}\ln(A_{it}) &&\quad \text{\textcolor{HEC}{Changing industry shares}} \label{eq:baumol} \\
+    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} \alpha_{it}^K - \omega_{it}^K \theta_t^K) \mathrm{d}\ln(K_{it}) &&\quad \text{\textcolor{HEC}{Capital adjustment}} \label{eq:capital} \\
+    &+ \sum_{t = t_0 + 1}^{t_1} \sum_{i = 1}^{N} (b_{it} \alpha_{it}^L - \omega_{it}^L \theta_t^L) \mathrm{d}\ln(L_{it}). &&\quad \text{\textcolor{HEC}{Labor adjustment}} \label{eq:labor}
 \end{alignat}
-In the annual calculation, growth rates are log differences and the time-varying shares are adjacent-year averages. The fixed shares $b_{it_0}$ are observed in the starting year itself. The within term measures productivity growth at those shares. The Baumol term measures how changing value-added shares alter the contribution of productivity growth. The factor terms compare each industry's value-added-weighted input cost share with its contribution to aggregate input expenditure weighted by the network. These terms describe the contribution of changing inputs under this accounting convention. Within-industry gains can reflect productivity growth or reallocation across firms in the same industry.
+In the annual calculation, growth rates are log differences and the time-varying shares are adjacent-year averages. The fixed shares $b_{it_0}$ are observed in the starting year itself. The within term measures productivity growth at those shares. The second term measures how changes in industry shares affect the weighted sum of measured TFP growth. Comparing periods with different starting weights allows the composition at each starting date to affect the within term. I therefore also report comparisons that hold the 1980 or the 2000 weights fixed on both sides of the break.
+
+The capital and labor adjustments reconcile two ways of counting input growth. For example, an industry's capital growth enters through its share of GDP times the capital share of its own costs. It also enters through its share of the aggregate capital bill times the economy-wide capital share. When an industry accounts for a larger share of GDP than of primary costs, capital growth there can make a positive contribution to the adjustment. Unequal shares can reflect the valuation of capital services, taxes or operating surpluses. Products of adjacent-year average shares can also differ from averages of products. These observations alone do not identify differences in marginal products or a gain from moving capital or labor to another use. The empirical tables use published industry MFP growth. The sum is checked against the direct aggregate residual above, allowing for the precision of the published indices.
+
+\paragraph{Domestic-network robustness check.} I repeat the calculation replacing only $\theta_t^{K}$ and $\theta_t^{L}$ by factor weights traced through domestic suppliers. The network has $N + 2$ nodes, including capital and labor. Let $Z_{ijt}$ denote domestic intermediate expenditure by industry $i$ on goods supplied by industry $j$. The measured input cost of industry $i$ is the sum of domestic intermediate and primary-factor costs:
+\begin{equation*}
+    C_{it} = \sum_{j = 1}^{N} Z_{ijt} + r_{it} K_{it} + w_{it} L_{it}, \quad \forall i \in \{1, \ldots, N\}.
+\end{equation*}
+The first $N$ columns of the cost-share matrix $\bm{\Omega}_t$ contain the ratios $Z_{ijt} / C_{it}$. The last two columns contain $r_{it} K_{it} / C_{it}$ and $w_{it} L_{it} / C_{it}$. The capital and labor rows are zero. Each industry row sums to one, including its expenditure on the two factors.
+
+Let $F_{jt}$ be the value of domestic shipments by industry $j$ to users outside the production network under study. In the full sample these include final uses, exports, and shipments to industries outside the harmonized business-sector accounts. Define $f_{jt} = F_{jt} / \sum_{i = 1}^{N} F_{it}$ for industry nodes and set the two factor entries to zero. The corresponding weights are:
+\begin{equation*}
+    \bm{\lambda}_t^{\prime} = \mathbf{f}_t^{\prime} (\mathbf{I} - \bm{\Omega}_t)^{-1}.
+\end{equation*}
+The final two entries, $\lambda_t^K$ and $\lambda_t^L$, measure how much of a marginal unit of this boundary demand is absorbed by the two primary factors through domestic production. The empirical network closes on these two factors and omits imported inputs and inputs purchased from excluded industries from measured costs. In the sector exclusions I remove the corresponding rows and columns, recompute costs and factor weights on the retained network, and count shipments to excluded industries as demand outside that network.
+
+\paragraph{Relation to Baqaee and Farhi.} In the open-group decomposition of \citet{Baqaee_Farhi_aggregation}, output is sales to users outside the group. Cost-based Domar weights trace the contribution of each producer's technical change and each external input through the network. Changes in producer wedges and in the revenue shares of external inputs enter the allocative-efficiency term. Here output is value added and the network sensitivity changes only the weights on two primary inputs. The conventional gross-output Domar benchmark separately weights published industry productivity by sales relative to sample GDP, as in the competitive benchmark of \citet{Hulten_1978}. With wedges, those revenue weights can differ from cost-based producer weights \citep{Baqaee_Farhi_2019}. Recovering the structural split requires consistent gross-output accounts for the boundary and evidence on wedges. At the industry level, changes in firms' market shares, entry and exit can all appear as within-industry productivity growth.
 \par
