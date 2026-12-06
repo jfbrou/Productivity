@@ -32,6 +32,7 @@ From the repository root, run the pipeline you need.
 .venv/bin/python code/productivity.py            # Regenerate the research exhibits
 .venv/bin/python code/productivity.py --domar-only  # Compare and reconcile gross-output and value-added TFP
 .venv/bin/python code/us_comparison.py           # Rebuild the matched U.S.–Canada comparison
+.venv/bin/python code/us_industry_gap.py         # Attribute the bilateral slowdown gap and compare break years
 .venv/bin/python code/note.py                    # Regenerate the CPP exhibits
 .venv/bin/python code/check_industry_identity.py # Check the production identity
 .venv/bin/python code/fake.py                    # Write data/synthetic.csv
@@ -40,6 +41,8 @@ From the repository root, run the pipeline you need.
 ## U.S.–Canada replication
 
 The bilateral pipeline uses 35 matched industry groups for 1961–2019. It builds the common Canadian network in a temporary directory and solves the U.S. network from annual BEA make and use tables for 1980–2019. The output includes the value-added decomposition, the gross-output Domar and network checks, sector exclusions, the 2004 break, and a figure of trailing five-year TFP growth. The industry IDs for both production accounts and both U.S. input-output vintages are in `code/bilateral_industries.py`.
+
+The industry-gap script uses the two production accounts. It rebuilds the 35-industry attribution and growth-window tables and the break-year sensitivity figure. It also reports the results of a single-break search, with moving-block bootstrap tests, for each country's annual TFP growth and the bilateral growth difference.
 
 Alongside the Canadian inputs, expose the following public releases under `data/`. The hashes identify the exact files used in the paper.
 

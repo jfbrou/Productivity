@@ -82,6 +82,14 @@ def matched_panel(raw, source_key, mapping):
     return totals.reset_index().rename(columns={'group': 'naics'})
 
 
+def load_matched_panels():
+    ca = matched_panel(load_canadian_panel(DATA), 'naics', CANADA_GROUPS)
+    us_raw = pd.read_excel(DATA / 'us_production_accounts.xlsx', sheet_name='Data_44Ind_1947to2023')
+    us = matched_panel(us_raw.rename(columns=US_FIELDS), 'industry_id', US_GROUPS)
+    assert set(ca.naics) == set(us.naics) == {row[0] for row in CROSSWALK}
+    return ca, us
+
+
 def rates(scope, start, end):
     annual = annual_decomposition(scope, start, end).set_index('year').loc[start + 1:end]
     assert len(annual) == end - start and annual.notna().all().all()
@@ -177,10 +185,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--canada-network', type=Path, help='Precomputed output of io_can.py --matched')
     args = parser.parse_args()
-    ca = matched_panel(load_canadian_panel(DATA), 'naics', CANADA_GROUPS)
-    us_raw = pd.read_excel(DATA / 'us_production_accounts.xlsx', sheet_name='Data_44Ind_1947to2023')
-    us = matched_panel(us_raw.rename(columns=US_FIELDS), 'industry_id', US_GROUPS)
-    assert set(ca.naics) == set(us.naics) == {row[0] for row in CROSSWALK}
+    ca, us = load_matched_panels()
     with TemporaryDirectory() as tmp:
         path = args.canada_network
         if path is None:
