@@ -58,7 +58,7 @@ def aggregate_network(flows, output, factors, groups):
     transactions = flows.groupby(groups).sum().T.groupby(groups).sum().T
     gross = output.groupby(groups).sum()
     costs = factors.groupby(groups).sum()
-    expected = {row[0] for row in CROSSWALK}
+    expected = set(groups.values())
     if any(set(axis) != expected for axis in (transactions.index, transactions.columns, gross.index, costs.index)):
         raise ValueError('Incomplete common industry coverage in network')
     return transactions, gross, costs

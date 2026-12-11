@@ -25,7 +25,7 @@ def numbers(table):
     return table.mask(table.isin(['...', '']), 0).astype(float)
 
 
-def us_network(data_dir, panel, scopes):
+def us_network_matrices(data_dir, panel, start=1980):
     """Use supplier industry rows and purchaser columns; inputs are in millions of USD."""
     old_make = pd.ExcelFile(data_dir / 'IOMake_Before_Redefinitions_1963-1996_Summary.xlsx')
     old_use = pd.ExcelFile(data_dir / 'IOUse_Before_Redefinitions_PRO_1963-1996_Summary.xlsx')
@@ -35,8 +35,7 @@ def us_network(data_dir, panel, scopes):
             return pd.ExcelFile(BytesIO(archive.read(name)))
         new_make, new_use = workbook('Make'), workbook('Use')
     imports = pd.ExcelFile(data_dir / 'us_bea_imports_1997_2023.xlsx')
-    rows = []
-    for year in range(1980, 2020):
+    for year in range(start, 2020):
         make = read_matrix(old_make if year < 1997 else new_make, year)
         use = read_matrix(old_use if year < 1997 else new_use, year)
         # BEA industries outside the sample still supply commodities. Include their
@@ -79,6 +78,12 @@ def us_network(data_dir, panel, scopes):
         factor_cost = panel.loc[panel.year == year].set_index('naics')[['capital_cost', 'labor_cost']]
         factor_cost.columns = ['capital', 'labor']
         assert set(output.index) == set(factor_cost.index) == {row[0] for row in CROSSWALK}
+        yield year, flows, output, factor_cost
+
+
+def us_network(data_dir, panel, scopes):
+    rows = []
+    for year, flows, output, factor_cost in us_network_matrices(data_dir, panel):
         row = {'year': year}
         for suffix, excluded in scopes.items():
             selected = sorted(set(output.index) - excluded)

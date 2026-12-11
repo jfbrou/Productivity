@@ -85,6 +85,49 @@ def gap_at_break(growth, split):
     return slowdown['Canada'] - slowdown['U.S.']
 
 
+def compare_growth_lead(scopes, start, end):
+    """Separate industry TFP and GDP-share differences in the U.S. minus Canadian growth rate."""
+    keys = ['year', 'naics']
+    ca, us = [industry_terms(scopes[country], start, end).set_index(keys).sort_index()
+              for country in ('Canada', 'U.S.')]
+    pd.testing.assert_index_equal(ca.index, us.index, exact=False)
+    assert ca.index.is_unique and ca.groupby(level='naics').size().eq(end - start).all()
+    growth_gap = us.tfp_growth - ca.tfp_growth
+    share_gap = us.b - ca.b
+    # b already averages the two adjacent GDP shares for each year's growth observation.
+    # Averaging the two bilateral reference choices splits their interaction equally.
+    references = {
+        'Bilateral average': ((us.b + ca.b) / 2, (us.tfp_growth + ca.tfp_growth) / 2),
+        'Canadian GDP shares': (ca.b, us.tfp_growth),
+        'U.S. GDP shares': (us.b, ca.tfp_growth),
+    }
+    rows = []
+    lead = rates(scopes['U.S.'], start, end).total - rates(scopes['Canada'], start, end).total
+    for name, (common_shares, common_growth) in references.items():
+        terms = pd.DataFrame({
+            'Industry TFP': common_shares * growth_gap,
+            'GDP shares': share_gap * common_growth,
+            'Capital weights': us.capital_adjustment - ca.capital_adjustment,
+            'Labor weights': us.labor_adjustment - ca.labor_adjustment,
+        })
+        np.testing.assert_allclose(terms.sum(axis=1), us.total - ca.total, atol=1e-12)
+        annual = 100 * terms.groupby(level='year').sum()
+        np.testing.assert_allclose(annual.mean().sum(), lead, atol=1e-12)
+        rows.append((name, [*annual.mean(), lead]))
+        if name == 'Bilateral average':
+            print('U.S. growth lead by matched industry, annual percentage points')
+            industries = 100 * terms.groupby(level='naics').mean()
+            print(industries.rename(index=NAMES).sort_values('Industry TFP', ascending=False).round(4))
+    write_table(TABLES / 'matched_growth_lead.tex',
+                f'Accounting for the U.S. lead in TFP growth, {start + 1}--{end}',
+                'tab:matched_growth_lead', [*terms.columns, 'U.S. lead'], rows,
+                'Annual percentage points, United States less Canada. Each row applies the indicated'
+                ' GDP shares to both countries\' industry TFP growth. The GDP-share term values the'
+                ' difference in shares at average industry growth in the first row, U.S. growth in'
+                ' the second and Canadian growth in the third. All calculations use annual weights'
+                ' and the same 35 industries. Capital and labor retain the national factor-cost adjustments.')
+
+
 def break_diagnostics(growth):
     """Search a single mean shift; bootstrap the search under a constant mean."""
     data = growth.assign(gap=growth['Canada'] - growth['U.S.'])
@@ -141,6 +184,7 @@ def main():
     scopes = {name: prepare_scope(panel, '', set()) for name, panel in [('Canada', ca), ('U.S.', us)]}
     industries = compare_breaks(scopes)
     write_industries(industries)
+    compare_growth_lead(scopes, 2000, 2004)
     growth = pd.DataFrame({name: 100 * industry_terms(scope, START, END).groupby('year').total.sum()
                            for name, scope in scopes.items()})
     for split in (2000, 2004):

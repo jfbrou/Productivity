@@ -1,0 +1,14 @@
+cached_file	sha256_uncompressed	source_url	accept_header
+intanprod_national.csv.gz	9953f0609d6dbc9c1d6b952b83cc8393d25dd8d474a3947583fe0064313c2177	https://dl.dropboxusercontent.com/s/nkz7mdp0onken1j/national%20accounts.csv	
+euklems_2011.csv.gz	e87e2420b7833ea6ababe3d5a10ae778c7dee6d03d4a27c1e492df1bd5ed509f	https://dataverse.nl/api/access/datafile/357068	
+euklems_2019.csv.gz	a9749f78a9e64966ca872d112a0d52e3ccdee8cde461935d81a62049974be9fa	https://euklems.eu/bulk/Statistical_Growth-Accounts.csv	
+national_2019.csv.gz	082225bad519b2899b28fb2dd23b292d244e2f881c711151075883c862df1e55	https://euklems.eu/bulk/Statistical_National-Accounts.csv	
+china_cip4.xlsx	dd3baac5c815c7ff72227c760a14f68c9ec60c2412a666756f8de3d485afff13	https://www.rieti.go.jp/en/database/CIP2023/data/CIP_4.0_(2023)_4.xlsx	
+china_concordance.xlsx	b44ecb97c2c25c42b2d510adb09ef5408b20673d96bc008601c9067c97128958	https://www.rieti.go.jp/en/database/CIP2023/data/CIP_4.0_(2023)_5.xlsx	
+wiod_sea_2014.xlsx	1ca319d414e9490fe4a868f79459c2b92e1994715c0d09c6af807da31fd8c36d	https://dataverse.nl/api/access/datafile/199111	
+prod-etd_2023.xlsx	00ab35e3e9349834238b4d23c52dd3d46f7a7e7b22538b7db988a1bf78630df5	https://dataverse.nl/api/access/datafile/382704	
+prod-etd_transition.xlsx	2313f899f6b21d0550db17e855578a7f27ff1ed0ea980d716d4a26bcb9639675	https://dataverse.nl/api/access/datafile/390044	
+stan_2025_0.csv.gz	6217c1733ce8fd1e7d971357dca234f603de4b4d7e67c5c24062359f6ec50326	https://sdmx.oecd.org/public/rest/data/OECD.STI.PIE,DSD_STAN%40DF_STAN_2025,1.0/A.AUS+CAN+CHE+ISL+ISR+NOR+NZL+USA+MEX+CHL..B1G+EMP.L+V+_Z.XDC+H+PS?startPeriod=1995&endPeriod=2019	application/vnd.sdmx.data+csv;version=2.0.0
+stan_2025_1.csv.gz	9d5ab595c44a10e0a57d1a7d47c1f2f16da236978b30899508669d628cef172b	https://sdmx.oecd.org/public/rest/data/OECD.STI.PIE,DSD_STAN%40DF_STAN_2025,1.0/A.AUT+BEL+CZE+DEU+DNK+ESP+FIN+FRA+GBR+GRC..B1G+EMP.L+V+_Z.XDC+H+PS?startPeriod=1995&endPeriod=2019	application/vnd.sdmx.data+csv;version=2.0.0
+stan_2025_2.csv.gz	bea961cfa362796476a1aa875a0938ff6eb7a3a357a84c4e3a1764dff8098d7e	https://sdmx.oecd.org/public/rest/data/OECD.STI.PIE,DSD_STAN%40DF_STAN_2025,1.0/A.HUN+IRL+ITA+JPN+KOR+LUX+NLD+POL+PRT+SWE..B1G+EMP.L+V+_Z.XDC+H+PS?startPeriod=1995&endPeriod=2019	application/vnd.sdmx.data+csv;version=2.0.0
+stan_2025_3.csv.gz	4a4c37ba25fd5a7e803ed0f645b25ead1bad12f34c7d6f40e47409872456181e	https://sdmx.oecd.org/public/rest/data/OECD.STI.PIE,DSD_STAN%40DF_STAN_2025,1.0/A.COL+CRI+EST+LTU+LVA+SVK+SVN+TUR+BGR+HRV+ROU..B1G+EMP.L+V+_Z.XDC+H+PS?startPeriod=1995&endPeriod=2019	application/vnd.sdmx.data+csv;version=2.0.0

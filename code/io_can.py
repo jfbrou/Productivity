@@ -9,16 +9,20 @@ from stats_can import StatsCan
 
 from industry_accounts import industry_to_naics, network_weights
 from bilateral_industries import aggregate_network, CANADA_GROUPS
+from europe_industries import national_weight_pair
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 DATA_DIR = ROOT_DIR / 'data'
 
 parser = argparse.ArgumentParser(description='Rebuild the Canadian input-output weights.')
 parser.add_argument('--output', type=Path)
-parser.add_argument('--matched', action='store_true', help='Use the Canada--U.S. industry boundary for 1980--2019.')
+boundary = parser.add_mutually_exclusive_group()
+boundary.add_argument('--matched', action='store_true', help='Use the Canada--U.S. industry boundary for 1980--2019.')
+boundary.add_argument('--europe-comparison', action='store_true',
+                    help='Write annual capital weights for the 35-group and European boundaries, 1995--2019.')
 args = parser.parse_args()
-if args.matched and (args.output is None or args.output.resolve() == (DATA_DIR / 'lambda.csv').resolve()):
-    parser.error('--matched requires a separate --output path')
+if (args.matched or args.europe_comparison) and (args.output is None or args.output.resolve() == (DATA_DIR / 'lambda.csv').resolve()):
+    parser.error('Matched networks require a separate --output path')
 if args.output is None:
     args.output = DATA_DIR / 'lambda.csv'
 
@@ -487,7 +491,8 @@ def historical_flows(year):
 
 
 observations = []
-for year in range(1980 if args.matched else 1961, 2020):
+first_year = 1995 if args.europe_comparison else (1980 if args.matched else 1961)
+for year in range(first_year, 2020):
     if year < 1997:
         transactions, output = historical_flows(year)
     elif year < 2013:
@@ -510,9 +515,12 @@ for year in range(1980 if args.matched else 1961, 2020):
         raise ValueError(f'{year}: missing primary-factor costs')
 
     active_industries = industries
-    if args.matched:
+    if args.matched or args.europe_comparison:
         transactions, output, factor_cost = aggregate_network(transactions, output, factor_cost, CANADA_GROUPS)
         active_industries = list(output.index)
+    if args.europe_comparison:
+        observations.append(national_weight_pair(year, transactions, output, factor_cost))
+        continue
     annual = pd.DataFrame({'year': year}, index=pd.Index(active_industries, name='naics'))
     for suffix, excluded in SCOPES.items():
         selected = [industry for industry in active_industries if industry not in excluded]
@@ -523,10 +531,14 @@ for year in range(1980 if args.matched else 1961, 2020):
         annual[f'lambda_l{suffix}'] = weights['labor']
     observations.append(annual.reset_index())
 
-df_lambda = pd.concat(observations, ignore_index=True).sort_values(['naics', 'year'])
-weight_columns = [name for name in df_lambda if name.startswith('lambda')]
-df_lambda[weight_columns] = df_lambda.groupby('naics')[weight_columns].transform(
-    lambda values: values.rolling(2).mean())
+if args.europe_comparison:
+    df_lambda = pd.DataFrame(observations).sort_values('year')
+else:
+    df_lambda = pd.concat(observations, ignore_index=True).sort_values(['naics', 'year'])
+    weight_columns = [name for name in df_lambda if name.startswith('lambda')]
+    df_lambda[weight_columns] = df_lambda.groupby('naics')[weight_columns].transform(
+        lambda values: values.rolling(2).mean())
+    df_lambda = df_lambda.sort_values(['year', 'naics'])
 
 # Write atomically beside the actual file so a failed build preserves the
 # preceding weights and the repository's Dropbox symlink stays intact.
@@ -535,7 +547,7 @@ with NamedTemporaryFile(mode='w', encoding='utf-8', newline='', dir=destination.
                         prefix='.lambda-', delete=False) as stream:
     temporary = Path(stream.name)
     try:
-        df_lambda.sort_values(['year', 'naics']).to_csv(stream, index=False)
+        df_lambda.to_csv(stream, index=False)
         stream.close()
         temporary.chmod(destination.stat().st_mode & 0o777 if destination.exists() else 0o644)
         temporary.replace(destination)

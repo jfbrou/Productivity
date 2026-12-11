@@ -48,6 +48,26 @@ def verify_source_productivity(data, key):
                 raise ValueError(f'{index} disagrees with source productivity in {start}--{end}')
 
 
+def group_midpoint(share):
+    return (share + share.groupby(level='group').shift()) / 2
+
+
+def aggregate_quantities(data, source_key, volumes):
+    """Chain source quantities using their own midpoint expenditure shares and compute VA TFP."""
+    keys = ['group', 'year']
+    totals = data.groupby(keys)[list(volumes.values())].sum().sort_index()
+    for quantity, cost in volumes.items():
+        share = data[cost] / data.groupby(keys)[cost].transform('sum')
+        midpoint = (share + share.groupby(data[source_key]).shift()) / 2
+        growth = np.log(data[quantity]).groupby(data[source_key]).diff()
+        totals[f'{quantity}_growth'] = (midpoint * growth).groupby([data[k] for k in keys]).sum(min_count=1)
+    primary = totals.capital_cost + totals.labor_cost
+    capital_share = group_midpoint(totals.capital_cost / primary)
+    totals['tfp_growth'] = (totals.real_va_growth - capital_share * totals.capital_growth
+                            - (1 - capital_share) * totals.labor_growth)
+    return totals
+
+
 def matched_panel(raw, source_key, mapping):
     """Construct group quantity growth using within-group, input-specific midpoint shares."""
     data = raw.loc[raw[source_key].astype(str).isin(mapping) & raw.year.between(1961, 2019)].copy()
@@ -60,25 +80,11 @@ def matched_panel(raw, source_key, mapping):
     if not (np.isfinite(data[fields]).all().all() and (data[fields] > 0).all().all()):
         raise ValueError('Missing or nonpositive source quantity or current-dollar value')
     verify_source_productivity(data, source_key)
-    keys = ['group', 'year']
-    totals = data.groupby(keys)[list(VOLUMES.values())].sum().sort_index()
-    for quantity, cost in VOLUMES.items():
-        share = data[cost] / data.groupby(keys)[cost].transform('sum')
-        midpoint = (share + share.groupby(data[source_key]).shift()) / 2
-        growth = np.log(data[quantity]).groupby(data[source_key]).diff()
-        totals[f'{quantity}_growth'] = (midpoint * growth).groupby([data[k] for k in keys]).sum(min_count=1)
-    # Reconstruct productivity at the *common* industry boundary from output
-    # and inputs. Gross shipments and material costs retain within-group deliveries.
-    primary = totals.capital_cost + totals.labor_cost
-    all_cost = primary + totals.intermediate_cost
-    def midpoint(share):
-        return (share + share.groupby(level='group').shift()) / 2
-    capital_share = midpoint(totals.capital_cost / primary)
-    totals['tfp_growth'] = (totals.real_va_growth - capital_share * totals.capital_growth
-                            - (1 - capital_share) * totals.labor_growth)
+    totals = aggregate_quantities(data, source_key, VOLUMES)
+    all_cost = totals.capital_cost + totals.labor_cost + totals.intermediate_cost
     totals['go_tfp_growth'] = totals.real_gross_output_growth
     for factor in ['capital', 'labor', 'intermediates']:
-        totals['go_tfp_growth'] -= midpoint(totals[VOLUMES[factor]] / all_cost) * totals[f'{factor}_growth']
+        totals['go_tfp_growth'] -= group_midpoint(totals[VOLUMES[factor]] / all_cost) * totals[f'{factor}_growth']
     return totals.reset_index().rename(columns={'group': 'naics'})
 
 
